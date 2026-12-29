@@ -419,7 +419,23 @@ function buildPlcStAutomation(): FluidForgeProject {
   });
   addComponent(ctx, 'cmp-bridge-out', COMPONENT_TYPE_IDS.PLC_IO_BRIDGE, '-XB2', 675, 310, {
     params: { plcVariable: 'CLAMP_EXTEND', direction: 'Q' },
-    description: 'ST output to actuator bridge',
+    description: 'ST output bridge for Clamp Extend (-Y1)',
+  });
+  addComponent(ctx, 'cmp-bridge-y2', COMPONENT_TYPE_IDS.PLC_IO_BRIDGE, '-XB3', 440, 295, {
+    params: { plcVariable: 'CLAMP_RETRACT', direction: 'Q' },
+    description: 'ST output bridge for Clamp Retract (-Y2)',
+  });
+  addComponent(ctx, 'cmp-bridge-y3', COMPONENT_TYPE_IDS.PLC_IO_BRIDGE, '-XB4', 440, 355, {
+    params: { plcVariable: 'PRESS_EXTEND', direction: 'Q' },
+    description: 'ST output bridge for Press Extend (-Y3)',
+  });
+  addComponent(ctx, 'cmp-bridge-y4', COMPONENT_TYPE_IDS.PLC_IO_BRIDGE, '-XB5', 505, 355, {
+    params: { plcVariable: 'PRESS_RETRACT', direction: 'Q' },
+    description: 'ST output bridge for Press Retract (-Y4)',
+  });
+  addComponent(ctx, 'cmp-bridge-start', COMPONENT_TYPE_IDS.PLC_IO_BRIDGE, '-XB6', 505, 255, {
+    params: { plcVariable: 'START_PRESS', direction: 'I' },
+    description: 'ST input bridge for Start Press button (-SF1)',
   });
 
   // Output solenoids & lamps
@@ -469,17 +485,21 @@ function buildPlcStAutomation(): FluidForgeProject {
   addWire(ctx, 'electric', ['cmp-bridge-out', 'IO'], ['cmp-hl-done', '1'], { label: 'Q_DoneLamp', wireColor: '#f59e0b' });
   addWire(ctx, 'electric', ['cmp-hl-done', '2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
 
-  // Sensors & buttons to 0V return and entry switch
+  // Sensors & buttons to PLC input bridges and PLC output bridges driving Y2..Y4
   addWire(ctx, 'electric', ['cmp-24v', 'L+'], ['cmp-entry', '1'], { label: 'L+24V', wireColor: '#dc2626' });
   addWire(ctx, 'electric', ['cmp-entry', '2'], ['cmp-hl-entry', '1'], { label: 'EntryOKBus', wireColor: '#16a34a' });
   addWire(ctx, 'electric', ['cmp-hl-entry', '2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
   addWire(ctx, 'electric', ['cmp-entry', '2'], ['cmp-sb-start', '1'], { label: 'EntryPermit', wireColor: '#16a34a' });
-  addWire(ctx, 'electric', ['cmp-sb-start', '2'], ['cmp-0v', 'L-'], { label: 'StartLoop', wireColor: '#2563eb' });
-  addWire(ctx, 'electric', ['cmp-24v', 'L+'], ['cmp-y2', 'A1'], { label: 'L+24V', wireColor: '#dc2626' });
+  addWire(ctx, 'electric', ['cmp-sb-start', '2'], ['cmp-bridge-start', 'IO'], { label: 'StartSignal', wireColor: '#16a34a' });
+  addWire(ctx, 'signal', ['cmp-bridge-start', 'VAR'], ['cmp-plc', 'EN'], { label: 'START_PRESS', lineStyle: 'signal' });
+  addWire(ctx, 'signal', ['cmp-plc', 'OUT'], ['cmp-bridge-y2', 'VAR'], { label: 'CLAMP_RETRACT', lineStyle: 'signal' });
+  addWire(ctx, 'signal', ['cmp-plc', 'OUT'], ['cmp-bridge-y3', 'VAR'], { label: 'PRESS_EXTEND', lineStyle: 'signal' });
+  addWire(ctx, 'signal', ['cmp-plc', 'OUT'], ['cmp-bridge-y4', 'VAR'], { label: 'PRESS_RETRACT', lineStyle: 'signal' });
+  addWire(ctx, 'electric', ['cmp-bridge-y2', 'IO'], ['cmp-y2', 'A1'], { label: 'Q_ClampRet', wireColor: '#16a34a' });
   addWire(ctx, 'electric', ['cmp-y2', 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
-  addWire(ctx, 'electric', ['cmp-24v', 'L+'], ['cmp-y3', 'A1'], { label: 'L+24V', wireColor: '#dc2626' });
+  addWire(ctx, 'electric', ['cmp-bridge-y3', 'IO'], ['cmp-y3', 'A1'], { label: 'Q_PressExt', wireColor: '#16a34a' });
   addWire(ctx, 'electric', ['cmp-y3', 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
-  addWire(ctx, 'electric', ['cmp-24v', 'L+'], ['cmp-y4', 'A1'], { label: 'L+24V', wireColor: '#dc2626' });
+  addWire(ctx, 'electric', ['cmp-bridge-y4', 'IO'], ['cmp-y4', 'A1'], { label: 'Q_PressRet', wireColor: '#16a34a' });
   addWire(ctx, 'electric', ['cmp-y4', 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
 
   for (const bgId of ['cmp-bgC0', 'cmp-bgC1', 'cmp-bgP0', 'cmp-bgP1']) {

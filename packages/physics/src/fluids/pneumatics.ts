@@ -377,12 +377,20 @@ export class PneumaticSolver {
       }
     }
 
-    // Track which component ports are connected to any wire (for open exhaust / silencer auto-termination)
     const connectedPorts = new Set<string>();
     for (const w of pneuWires) {
       connectedPorts.add(portKey(w.from.componentId, w.from.portId));
       connectedPorts.add(portKey(w.to.componentId, w.to.portId));
     }
+
+    const pickPort = (compId: string, candidates: string[]): string => {
+      for (const p of candidates) {
+        if (connectedPorts.has(portKey(compId, p))) return p;
+      }
+      return candidates[0]!;
+    };
+    const hasAnyPort = (compId: string, candidates: string[]): boolean =>
+      candidates.some((p) => connectedPorts.has(portKey(compId, p)));
 
     const getP = (root: string): number => this.nodePressures.get(root) ?? 0;
 
@@ -636,9 +644,9 @@ export class PneumaticSolver {
             break;
           }
           case COMPONENT_TYPE_IDS.PNEU_SHUTTLE_OR: {
-            const r1a = nodeOf(c.id, '1');
-            const r1b = nodeOf(c.id, '1b');
-            const r2 = nodeOf(c.id, '2');
+            const r1a = nodeOf(c.id, pickPort(c.id, ['1', '1a']));
+            const r1b = nodeOf(c.id, pickPort(c.id, ['12', '1b', '14']));
+            const r2 = nodeOf(c.id, pickPort(c.id, ['2', 'A']));
             const pA = getP(r1a);
             const pB = getP(r1b);
             const qNom = numParam(c, 'nominalFlowLMin', 500) * clogScale;
@@ -650,9 +658,9 @@ export class PneumaticSolver {
             break;
           }
           case COMPONENT_TYPE_IDS.PNEU_TWO_PRESSURE_AND: {
-            const r1a = nodeOf(c.id, '1');
-            const r1b = nodeOf(c.id, '1b');
-            const r2 = nodeOf(c.id, '2');
+            const r1a = nodeOf(c.id, pickPort(c.id, ['1', '1a']));
+            const r1b = nodeOf(c.id, pickPort(c.id, ['12', '1b', '14']));
+            const r2 = nodeOf(c.id, pickPort(c.id, ['2', 'A']));
             const pA = getP(r1a);
             const pB = getP(r1b);
             const qNom = numParam(c, 'nominalFlowLMin', 500) * clogScale;
@@ -750,9 +758,9 @@ export class PneumaticSolver {
             break;
           }
           case COMPONENT_TYPE_IDS.PNEU_TWO_HAND_START: {
-            const rL = nodeOf(c.id, '1');
-            const rR = nodeOf(c.id, '1b');
-            const rOut = nodeOf(c.id, '2');
+            const rL = nodeOf(c.id, pickPort(c.id, ['1', '1a']));
+            const rR = nodeOf(c.id, pickPort(c.id, ['12', '1b']));
+            const rOut = nodeOf(c.id, pickPort(c.id, ['2', 'A']));
             const pL = getP(rL) >= 1.5;
             const pR = getP(rR) >= 1.5;
             const windowS = numParam(c, 'simultaneityWindowS', 0.5);
@@ -783,10 +791,10 @@ export class PneumaticSolver {
           }
           case COMPONENT_TYPE_IDS.PNEU_STEP_MODULE_TAA:
           case COMPONENT_TYPE_IDS.PNEU_STEP_MODULE_TAB: {
-            const rP = nodeOf(c.id, 'P');
-            const rA = nodeOf(c.id, 'A');
-            const pSet = connectedPorts.has(portKey(c.id, 'Yn')) ? getP(nodeOf(c.id, 'Yn')) >= 1.5 : false;
-            const pRst = connectedPorts.has(portKey(c.id, 'Zn')) ? getP(nodeOf(c.id, 'Zn')) >= 1.5 : false;
+            const rP = nodeOf(c.id, pickPort(c.id, ['1', 'P']));
+            const rA = nodeOf(c.id, pickPort(c.id, ['2', 'A']));
+            const pSet = hasAnyPort(c.id, ['12', 'Yn']) ? getP(nodeOf(c.id, pickPort(c.id, ['12', 'Yn']))) >= 1.5 : false;
+            const pRst = hasAnyPort(c.id, ['3', 'Zn']) ? getP(nodeOf(c.id, pickPort(c.id, ['3', 'Zn']))) >= 1.5 : false;
             let active = this.stepModuleLatches.get(c.id) ?? (c.typeId === COMPONENT_TYPE_IDS.PNEU_STEP_MODULE_TAB);
             if (pRst) active = false;
             else if (pSet) active = true;
@@ -797,8 +805,8 @@ export class PneumaticSolver {
             break;
           }
           case COMPONENT_TYPE_IDS.PNEU_VACUUM_GENERATOR: {
-            const rIn = nodeOf(c.id, '1');
-            const rVac = nodeOf(c.id, '1v');
+            const rIn = nodeOf(c.id, pickPort(c.id, ['1']));
+            const rVac = nodeOf(c.id, pickPort(c.id, ['2', '1v', 'V']));
             const pIn = getP(rIn);
             const maxVac = -Math.abs(numParam(c, 'maxVacuumBar', 0.85));
             const qNom = numParam(c, 'nominalFlowLMin', 200) * clogScale;
@@ -890,8 +898,8 @@ export class PneumaticSolver {
             const areaA = Math.PI * rBore * rBore * (cfg.acting === 'tandem' ? 2 : 1);
             const areaB = Math.max(areaA * 0.2, Math.PI * (rBore * rBore - rRod * rRod)) * (cfg.acting === 'tandem' ? 2 : 1);
 
-            const rA = nodeOf(c.id, 'A');
-            const rB = cfg.acting === 'single' ? '' : nodeOf(c.id, 'B');
+            const rA = nodeOf(c.id, cfg.acting === 'single' ? pickPort(c.id, ['2', 'A', '4', '1']) : pickPort(c.id, ['4', 'A', '1']));
+            const rB = cfg.acting === 'single' ? '' : nodeOf(c.id, pickPort(c.id, ['2', 'B']));
             const vDeadL = Math.max(0.008, areaA * strokeM * 0.1 * 1000);
             const volAL = vDeadL + areaA * st.posM * 1000;
             dynamicVolL.set(rA, (dynamicVolL.get(rA) ?? 0) + volAL);
@@ -980,8 +988,8 @@ export class PneumaticSolver {
           }
           case COMPONENT_TYPE_IDS.PNEU_ROTARY_MOTOR:
           case COMPONENT_TYPE_IDS.PNEU_SEMI_ROTARY: {
-            const rA = nodeOf(c.id, 'A');
-            const rB = nodeOf(c.id, 'B');
+            const rA = nodeOf(c.id, pickPort(c.id, ['4', '1', 'A']));
+            const rB = nodeOf(c.id, pickPort(c.id, ['2', 'B']));
             const pA = getP(rA);
             const pB = getP(rB);
             let rs = this.rotaryStates.get(c.id);
@@ -1055,8 +1063,8 @@ export class PneumaticSolver {
         const st = this.getCylState(c);
         const posMm = st.posM * 1000;
         const strokeRatio = cfg.strokeMm > 0 ? posMm / cfg.strokeMm : 0;
-        const pA = getP(nodeOf(c.id, 'A'));
-        const pB = cfg.acting === 'single' ? 0 : getP(nodeOf(c.id, 'B'));
+        const pA = getP(nodeOf(c.id, cfg.acting === 'single' ? pickPort(c.id, ['2', 'A', '4', '1']) : pickPort(c.id, ['4', 'A', '1'])));
+        const pB = cfg.acting === 'single' ? 0 : getP(nodeOf(c.id, pickPort(c.id, ['2', 'B'])));
         updatedStrokes.set(c.id, strokeRatio);
         for (const mk of cfg.markers) {
           if (posMm >= Math.min(mk.startMm, mk.endMm) - 1.5 && posMm <= Math.max(mk.startMm, mk.endMm) + 1.5) {
@@ -1102,7 +1110,7 @@ export class PneumaticSolver {
           faultActive,
         };
       } else if (c.typeId === COMPONENT_TYPE_IDS.PNEU_VACUUM_GENERATOR) {
-        const pVac = getP(nodeOf(c.id, '1v'));
+        const pVac = getP(nodeOf(c.id, pickPort(c.id, ['2', '1v', 'V'])));
         compResults[c.id] = {
           componentId: c.id,
           pressureBar: getP(nodeOf(c.id, '1')),
@@ -1112,7 +1120,7 @@ export class PneumaticSolver {
           faultActive,
         };
       } else if (c.typeId === COMPONENT_TYPE_IDS.PNEU_SUCTION_CUP) {
-        const pVac = getP(nodeOf(c.id, '1v'));
+        const pVac = getP(nodeOf(c.id, pickPort(c.id, ['2', '1v', 'V'])));
         const dMm = numParam(c, 'diameterMm', 40);
         const areaM2 = Math.PI * Math.pow((dMm / 1000) / 2, 2);
         const holdN = Math.max(0, -pVac * 1e5 * areaM2);
@@ -1125,7 +1133,7 @@ export class PneumaticSolver {
           faultActive,
         };
       } else if (c.typeId === COMPONENT_TYPE_IDS.PNEU_VACUUM_SWITCH) {
-        const pVac = getP(nodeOf(c.id, '1v'));
+        const pVac = getP(nodeOf(c.id, pickPort(c.id, ['2', '1v', 'V'])));
         const thresh = -Math.abs(numParam(c, 'thresholdBar', 0.5));
         const tripped = pVac <= thresh;
         if (tripped) updatedMarkers.add(c.designation);
@@ -1137,7 +1145,7 @@ export class PneumaticSolver {
           faultActive,
         };
       } else if (c.typeId === COMPONENT_TYPE_IDS.PNEU_FLUIDIC_MUSCLE) {
-        const p = Math.max(0, getP(nodeOf(c.id, '1')));
+        const p = Math.max(0, getP(nodeOf(c.id, pickPort(c.id, ['2', '1']))));
         const maxStroke = numParam(c, 'maxContractionMm', 40);
         const ratio = Math.min(1, p / 6.0);
         const posMm = maxStroke * ratio;

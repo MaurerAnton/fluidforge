@@ -111,7 +111,7 @@ function isOutputPort(portId: string): boolean {
 
 function isActionPort(portId: string): boolean {
   const p = portId.toLowerCase();
-  return p.includes('act') || p.includes('_a') || p === 'right' || p === 'left' || p === '3' || p.includes('s2') || p.includes('s3');
+  return p.includes('act') || p.includes('_a') || p === 'link' || p === 'right' || p === 'left' || p === '3' || p.includes('s2') || p.includes('s3');
 }
 
 export class GrafcetEngine {
@@ -179,16 +179,18 @@ export class GrafcetEngine {
     // 1. Parse steps
     for (const c of this.page.components) {
       if (c.typeId !== COMPONENT_TYPE_IDS.GRAFCET_STEP) continue;
-      const rawType = strParam(c, 'stepType', boolParam(c, 'initial', false) ? 'initial' : 'normal').toLowerCase();
+      const isInitFlag = boolParam(c, 'isInitial', boolParam(c, 'initial', false));
+      const rawType = strParam(c, 'stepType', isInitFlag ? 'initial' : 'normal').toLowerCase();
       const stepType: ParsedStep['stepType'] =
-        rawType === 'initial' || rawType === 'init' || rawType === '1'
+        rawType === 'initial' || rawType === 'init' || rawType === '1' || isInitFlag
           ? 'initial'
           : rawType === 'enclosing'
             ? 'enclosing'
             : rawType === 'macro'
               ? 'macro'
               : 'normal';
-      const name = strParam(c, 'name', strParam(c, 'stepName', c.designation)).trim() || c.id;
+      const stepNum = c.params.stepNumber !== undefined ? String(c.params.stepNumber) : '';
+      const name = strParam(c, 'name', strParam(c, 'stepName', stepNum || c.designation)).trim() || c.id;
       const step: ParsedStep = {
         componentId: c.id,
         name,
@@ -200,6 +202,9 @@ export class GrafcetEngine {
       };
       this.steps.set(c.id, step);
       this.stepsByName.set(name, step);
+      if (c.designation && !this.stepsByName.has(c.designation)) {
+        this.stepsByName.set(c.designation, step);
+      }
     }
 
     // Build wire adjacency graph for GRAFCET connections (including sync_bar pass-through!)
@@ -315,7 +320,7 @@ export class GrafcetEngine {
         qualifierTimeS: numParam(act, 'qualifierTimeS', numParam(act, 'delayS', 0)),
         variable: strParam(act, 'var', strParam(act, 'variable', '')).trim(),
         condition: strParam(act, 'condition', '').trim(),
-        allocation: strParam(act, 'allocation', '').trim(),
+        allocation: strParam(act, 'allocation', strParam(act, 'actionCode', '')).trim(),
         targetSubGrafcet: strParam(act, 'sub-grafcet', strParam(act, 'subGrafcet', '')).trim(),
         forcingSteps: strParam(act, 'steps', strParam(act, 'forcingSteps', '')).trim(),
         monitoringCondition: strParam(act, 'monitoringCondition', '').trim(),
@@ -500,8 +505,22 @@ export class GrafcetEngine {
     for (let pass = 0; pass < 2; pass++) {
       for (const act of this.actions) {
         if (!act.attachedStepId || !this.activeSteps.has(act.attachedStepId)) continue;
-        if (!act.variable) continue;
         const stepT = this.stepTimers.get(act.attachedStepId) ?? 0;
+
+        // Execute multi-statement continuous actionCode (e.g. "ClampExt := TRUE; LiftExt := FALSE;")
+        if (!act.variable && act.allocation && (act.actionType === 'continuous' || act.actionType === 'conditional')) {
+          const stmts = act.allocation.split(';').map((s) => s.trim()).filter(Boolean);
+          for (const stmt of stmts) {
+            if (!stmt.includes(':=')) continue;
+            const ctx = this.buildEvalContext(0, externalInputs, combined, `code:${act.componentId}`, edgePrev);
+            const res = evaluateGrafcetAssignment(stmt, ctx);
+            if (res.ok && res.target !== undefined && res.value !== undefined) {
+              combined[res.target] = res.value;
+            }
+          }
+          continue;
+        }
+        if (!act.variable) continue;
 
         if (act.actionType === 'continuous') {
           let active = true;

@@ -163,73 +163,74 @@ export class DigitalSolver {
 
         switch (comp.typeId) {
           case COMPONENT_TYPE_IDS.DIG_HI:
-            setOut(comp.id, ['Q', 'out', '1'], applyFault(true));
+            setOut(comp.id, ['OUT', 'Q', 'out', '1'], applyFault(true));
             break;
           case COMPONENT_TYPE_IDS.DIG_LO:
-            setOut(comp.id, ['Q', 'out', '1'], applyFault(false));
+            setOut(comp.id, ['OUT', 'Q', 'out', '1'], applyFault(false));
             break;
           case COMPONENT_TYPE_IDS.DIG_SWITCH: {
             const on = inputs.manualStates.get(comp.id) ?? boolParam(comp, 'state', false);
-            setOut(comp.id, ['Q', 'out', '1'], applyFault(on));
+            setOut(comp.id, ['OUT', 'Q', 'out', '1'], applyFault(on));
             break;
           }
           case COMPONENT_TYPE_IDS.DIG_AND: {
-            const ins = ['I1', 'I2', 'I3', 'A', 'B', 'C'];
+            const ins = ['IN1', 'IN2', 'IN3', 'I1', 'I2', 'I3', 'A', 'B', 'C'];
             const connected = ins.filter((p) => hasConnectedInput(comp.id, p));
             const val = connected.length > 0 && connected.every((p) => readInput(comp.id, [p], false));
-            setOut(comp.id, ['Q', 'out', 'Y'], applyFault(val));
+            setOut(comp.id, ['OUT', 'Q', 'out', 'Y'], applyFault(val));
             break;
           }
           case COMPONENT_TYPE_IDS.DIG_NAND: {
-            const ins = ['I1', 'I2', 'I3', 'A', 'B', 'C'];
+            const ins = ['IN1', 'IN2', 'IN3', 'I1', 'I2', 'I3', 'A', 'B', 'C'];
             const connected = ins.filter((p) => hasConnectedInput(comp.id, p));
             const allHi = connected.length > 0 && connected.every((p) => readInput(comp.id, [p], false));
-            setOut(comp.id, ['Q', 'out', 'Y'], applyFault(!allHi));
+            setOut(comp.id, ['OUT', 'Q', 'out', 'Y'], applyFault(!allHi));
             break;
           }
           case COMPONENT_TYPE_IDS.DIG_OR: {
-            const ins = ['I1', 'I2', 'I3', 'A', 'B', 'C'];
+            const ins = ['IN1', 'IN2', 'IN3', 'I1', 'I2', 'I3', 'A', 'B', 'C'];
             const val = ins.some((p) => hasConnectedInput(comp.id, p) && readInput(comp.id, [p], false));
-            setOut(comp.id, ['Q', 'out', 'Y'], applyFault(val));
+            setOut(comp.id, ['OUT', 'Q', 'out', 'Y'], applyFault(val));
             break;
           }
           case COMPONENT_TYPE_IDS.DIG_NOR: {
-            const ins = ['I1', 'I2', 'I3', 'A', 'B', 'C'];
+            const ins = ['IN1', 'IN2', 'IN3', 'I1', 'I2', 'I3', 'A', 'B', 'C'];
             const anyHi = ins.some((p) => hasConnectedInput(comp.id, p) && readInput(comp.id, [p], false));
-            setOut(comp.id, ['Q', 'out', 'Y'], applyFault(!anyHi));
+            setOut(comp.id, ['OUT', 'Q', 'out', 'Y'], applyFault(!anyHi));
             break;
           }
           case COMPONENT_TYPE_IDS.DIG_NOT: {
-            const v = readInput(comp.id, ['I1', 'I', 'A', 'in'], false);
-            setOut(comp.id, ['Q', 'out', 'Y'], applyFault(!v));
+            const v = readInput(comp.id, ['IN1', 'IN', 'I1', 'I', 'A', 'in'], false);
+            setOut(comp.id, ['OUT', 'Q', 'out', 'Y'], applyFault(!v));
             break;
           }
           case COMPONENT_TYPE_IDS.DIG_XOR: {
-            const a = readInput(comp.id, ['I1', 'A'], false);
-            const b = readInput(comp.id, ['I2', 'B'], false);
-            setOut(comp.id, ['Q', 'out', 'Y'], applyFault(a !== b));
+            const a = readInput(comp.id, ['IN1', 'I1', 'A'], false);
+            const b = readInput(comp.id, ['IN2', 'I2', 'B'], false);
+            setOut(comp.id, ['OUT', 'Q', 'out', 'Y'], applyFault(a !== b));
             break;
           }
           case COMPONENT_TYPE_IDS.DIG_XNOR: {
-            const a = readInput(comp.id, ['I1', 'A'], false);
-            const b = readInput(comp.id, ['I2', 'B'], false);
-            setOut(comp.id, ['Q', 'out', 'Y'], applyFault(a === b));
+            const a = readInput(comp.id, ['IN1', 'I1', 'A'], false);
+            const b = readInput(comp.id, ['IN2', 'I2', 'B'], false);
+            setOut(comp.id, ['OUT', 'Q', 'out', 'Y'], applyFault(a === b));
             break;
           }
           case COMPONENT_TYPE_IDS.DIG_ELEC_IN_BRIDGE: {
             const eState =
+              inputs.electricInStates.get(`${comp.id}.IN1`) ??
               inputs.electricInStates.get(`${comp.id}.I`) ??
               inputs.electricInStates.get(`${comp.id}.in`) ??
               inputs.electricInStates.get(`${comp.id}.1`);
-            setOut(comp.id, ['Q', 'out', 'D'], applyFault(Boolean(eState?.high)));
+            setOut(comp.id, ['OUT1', 'OUT', 'Q', 'out', 'D'], applyFault(Boolean(eState?.high)));
             break;
           }
           case COMPONENT_TYPE_IDS.DIG_COMPARATOR: {
             const vIn =
               inputs.electricInStates.get(`${comp.id}.I`)?.voltageV ??
-              (readInput(comp.id, ['I1', 'A'], false) ? 24 : 0);
+              (readInput(comp.id, ['A', 'IN1', 'I1'], false) ? 24 : 0);
             const threshold = numParam(comp, 'threshold', 5);
-            setOut(comp.id, ['Q', 'out'], applyFault(vIn >= threshold));
+            setOut(comp.id, ['OUT', 'Q', 'out'], applyFault(vIn >= threshold));
             break;
           }
         }
@@ -252,23 +253,23 @@ export class DigitalSolver {
       const stuckLo = faults?.some((f) => f.active && !f.repaired && f.faultType === 'sensor_stuck_low');
       const applyFault = (v: boolean): boolean => (stuckHi ? true : stuckLo ? false : v);
 
-      let outVal = this.portValues.get(`${comp.id}.Q`) ?? this.portValues.get(`${comp.id}.out`) ?? false;
+      let outVal = this.portValues.get(`${comp.id}.OUT`) ?? this.portValues.get(`${comp.id}.Q`) ?? this.portValues.get(`${comp.id}.out`) ?? false;
       const extra: Partial<ComponentRuntimeState> = {};
 
       switch (comp.typeId) {
         case COMPONENT_TYPE_IDS.DIG_AND_EDGE: {
-          const ins = ['I1', 'I2', 'I3', 'A', 'B', 'C'];
+          const ins = ['IN1', 'IN2', 'IN3', 'I1', 'I2', 'I3', 'A', 'B', 'C'];
           const connected = ins.filter((p) => hasConnectedInput(comp.id, p));
           const allHi = connected.length > 0 && connected.every((p) => readInput(comp.id, [p], false));
           const rising = allHi && !m.prevIn;
           m.prevIn = allHi;
           outVal = applyFault(rising);
-          setOut(comp.id, ['Q', 'out', 'Y'], outVal);
+          setOut(comp.id, ['OUT', 'Q', 'out', 'Y'], outVal);
           break;
         }
         case COMPONENT_TYPE_IDS.DIG_FF_SR: {
-          const s = readInput(comp.id, ['S', 'I1'], false);
-          const r = readInput(comp.id, ['R', 'I2'], false);
+          const s = readInput(comp.id, ['S', 'I1', 'IN1'], false);
+          const r = readInput(comp.id, ['R', 'I2', 'IN2'], false);
           const resetDom = boolParam(comp, 'resetDominant', true);
           if (resetDom) {
             if (r) m.q = false;
@@ -279,12 +280,12 @@ export class DigitalSolver {
           }
           m.qBar = !m.q;
           outVal = applyFault(m.q);
-          setOut(comp.id, ['Q', 'out'], outVal);
-          setOut(comp.id, ['Qn', 'Qbar', '!Q'], !outVal);
+          setOut(comp.id, ['Q', 'OUT', 'out'], outVal);
+          setOut(comp.id, ['QN', 'Qn', 'Qbar', '!Q'], !outVal);
           break;
         }
         case COMPONENT_TYPE_IDS.DIG_FF_D: {
-          const d = readInput(comp.id, ['D', 'I1'], false);
+          const d = readInput(comp.id, ['D', 'I1', 'IN1'], false);
           const clk = readInput(comp.id, ['CLK', 'C', 'I2'], false);
           const rst = readInput(comp.id, ['R', 'RST'], false);
           if (rst) m.q = false;
@@ -292,8 +293,8 @@ export class DigitalSolver {
           m.prevClk = clk;
           m.qBar = !m.q;
           outVal = applyFault(m.q);
-          setOut(comp.id, ['Q', 'out'], outVal);
-          setOut(comp.id, ['Qn', 'Qbar', '!Q'], !outVal);
+          setOut(comp.id, ['Q', 'OUT', 'out'], outVal);
+          setOut(comp.id, ['QN', 'Qn', 'Qbar', '!Q'], !outVal);
           break;
         }
         case COMPONENT_TYPE_IDS.DIG_FF_JK: {
@@ -311,24 +312,24 @@ export class DigitalSolver {
           m.prevClk = clk;
           m.qBar = !m.q;
           outVal = applyFault(m.q);
-          setOut(comp.id, ['Q', 'out'], outVal);
-          setOut(comp.id, ['Qn', 'Qbar', '!Q'], !outVal);
+          setOut(comp.id, ['Q', 'OUT', 'out'], outVal);
+          setOut(comp.id, ['QN', 'Qn', 'Qbar', '!Q'], !outVal);
           break;
         }
         case COMPONENT_TYPE_IDS.DIG_IMPULSE_RELAY: {
-          const trig = readInput(comp.id, ['Trg', 'T', 'I1'], false);
+          const trig = readInput(comp.id, ['IN', 'Trg', 'T', 'I1'], false);
           const s = readInput(comp.id, ['S'], false);
-          const r = readInput(comp.id, ['R'], false);
+          const r = readInput(comp.id, ['R', 'RST'], false);
           if (r) m.q = false;
           else if (s) m.q = true;
           else if (trig && !m.prevTrig) m.q = !m.q;
           m.prevTrig = trig;
           outVal = applyFault(m.q);
-          setOut(comp.id, ['Q', 'out'], outVal);
+          setOut(comp.id, ['OUT', 'Q', 'out'], outVal);
           break;
         }
         case COMPONENT_TYPE_IDS.DIG_WIPING_RELAY: {
-          const trig = readInput(comp.id, ['Trg', 'I1', 'IN'], false);
+          const trig = readInput(comp.id, ['IN', 'Trg', 'I1'], false);
           const pulseS = Math.max(0.01, numParam(comp, 'pulseDurationS', 1.0));
           if (trig && !m.prevTrig) {
             m.pulseActive = true;
@@ -344,11 +345,11 @@ export class DigitalSolver {
           }
           outVal = applyFault(m.pulseActive);
           extra.timerElapsedS = m.timerS;
-          setOut(comp.id, ['Q', 'out'], outVal);
+          setOut(comp.id, ['OUT', 'Q', 'out'], outVal);
           break;
         }
         case COMPONENT_TYPE_IDS.DIG_TON: {
-          const inp = readInput(comp.id, ['Trg', 'IN', 'I1'], false);
+          const inp = readInput(comp.id, ['IN', 'Trg', 'I1'], false);
           const delayS = Math.max(0, numParam(comp, 'delayS', 1.0));
           if (inp) {
             m.timerS = Math.min(delayS, m.timerS + dt);
@@ -359,11 +360,11 @@ export class DigitalSolver {
           }
           outVal = applyFault(m.q);
           extra.timerElapsedS = m.timerS;
-          setOut(comp.id, ['Q', 'out'], outVal);
+          setOut(comp.id, ['OUT', 'Q', 'out'], outVal);
           break;
         }
         case COMPONENT_TYPE_IDS.DIG_TOF: {
-          const inp = readInput(comp.id, ['Trg', 'IN', 'I1'], false);
+          const inp = readInput(comp.id, ['IN', 'Trg', 'I1'], false);
           const rst = readInput(comp.id, ['R', 'RST'], false);
           const delayS = Math.max(0, numParam(comp, 'delayS', 1.0));
           if (rst) {
@@ -381,11 +382,11 @@ export class DigitalSolver {
           }
           outVal = applyFault(m.q);
           extra.timerElapsedS = m.timerS;
-          setOut(comp.id, ['Q', 'out'], outVal);
+          setOut(comp.id, ['OUT', 'Q', 'out'], outVal);
           break;
         }
         case COMPONENT_TYPE_IDS.DIG_TON_RETENTIVE: {
-          const trig = readInput(comp.id, ['Trg', 'IN', 'I1'], false);
+          const trig = readInput(comp.id, ['IN', 'Trg', 'I1'], false);
           const rst = readInput(comp.id, ['R', 'RST'], false);
           const delayS = Math.max(0, numParam(comp, 'delayS', 1.0));
           if (rst) {
@@ -401,13 +402,13 @@ export class DigitalSolver {
           }
           outVal = applyFault(m.q);
           extra.timerElapsedS = m.timerS;
-          setOut(comp.id, ['Q', 'out'], outVal);
+          setOut(comp.id, ['OUT', 'Q', 'out'], outVal);
           break;
         }
         case COMPONENT_TYPE_IDS.DIG_COUNTER_UD: {
-          const cnt = readInput(comp.id, ['Cnt', 'CU', 'I1'], false);
-          const dirDown = readInput(comp.id, ['Dir', 'CD', 'I2'], false);
-          const rst = readInput(comp.id, ['R', 'RST'], false);
+          const cnt = readInput(comp.id, ['CU', 'Cnt', 'I1'], false);
+          const dirDown = readInput(comp.id, ['CD', 'Dir', 'I2'], false);
+          const rst = readInput(comp.id, ['RST', 'R'], false);
           const onThresh = Math.round(numParam(comp, 'onThreshold', numParam(comp, 'presetCount', 5)));
           const offThresh = Math.round(numParam(comp, 'offThreshold', 0));
           if (rst) {
@@ -424,12 +425,12 @@ export class DigitalSolver {
           }
           outVal = applyFault(m.q);
           extra.count = m.count;
-          setOut(comp.id, ['Q', 'out'], outVal);
+          setOut(comp.id, ['OUT', 'Q', 'out'], outVal);
           break;
         }
         case COMPONENT_TYPE_IDS.DIG_CLOCK_GEN: {
-          const enConnected = hasConnectedInput(comp.id, 'En') || hasConnectedInput(comp.id, 'I1');
-          const enabled = enConnected ? readInput(comp.id, ['En', 'I1'], true) : true;
+          const enConnected = hasConnectedInput(comp.id, 'En') || hasConnectedInput(comp.id, 'IN') || hasConnectedInput(comp.id, 'I1');
+          const enabled = enConnected ? readInput(comp.id, ['En', 'IN', 'I1'], true) : true;
           const freqHz = Math.max(0.05, numParam(comp, 'frequencyHz', 1.0));
           const period = 1 / freqHz;
           if (enabled) {
@@ -440,12 +441,12 @@ export class DigitalSolver {
             m.q = false;
           }
           outVal = applyFault(m.q);
-          setOut(comp.id, ['Q', 'out'], outVal);
+          setOut(comp.id, ['OUT', 'Q', 'out'], outVal);
           break;
         }
         case COMPONENT_TYPE_IDS.DIG_ASYNC_PULSE: {
-          const enConnected = hasConnectedInput(comp.id, 'En') || hasConnectedInput(comp.id, 'I1');
-          const enabled = enConnected ? readInput(comp.id, ['En', 'I1'], true) : true;
+          const enConnected = hasConnectedInput(comp.id, 'En') || hasConnectedInput(comp.id, 'IN') || hasConnectedInput(comp.id, 'I1');
+          const enabled = enConnected ? readInput(comp.id, ['En', 'IN', 'I1'], true) : true;
           const inv = readInput(comp.id, ['Inv', 'I2'], false);
           const tHigh = Math.max(0.01, numParam(comp, 'highDurationS', 0.5));
           const tLow = Math.max(0.01, numParam(comp, 'lowDurationS', 0.5));
@@ -459,7 +460,7 @@ export class DigitalSolver {
             m.q = false;
           }
           outVal = applyFault(m.q);
-          setOut(comp.id, ['Q', 'out'], outVal);
+          setOut(comp.id, ['OUT', 'Q', 'out'], outVal);
           break;
         }
         case COMPONENT_TYPE_IDS.DIG_TIME_SWITCH: {
@@ -467,7 +468,7 @@ export class DigitalSolver {
           const offTimeS = numParam(comp, 'offTimeS', 5.0);
           m.q = this.simTimeS >= onTimeS && this.simTimeS < offTimeS;
           outVal = applyFault(m.q);
-          setOut(comp.id, ['Q', 'out'], outVal);
+          setOut(comp.id, ['OUT', 'Q', 'out'], outVal);
           break;
         }
         case COMPONENT_TYPE_IDS.DIG_SEVEN_SEG: {
@@ -482,11 +483,12 @@ export class DigitalSolver {
           break;
         }
         case COMPONENT_TYPE_IDS.DIG_OUTPUT_LED: {
-          outVal = readInput(comp.id, ['I', 'I1', 'in', '1'], false);
+          outVal = readInput(comp.id, ['IN', 'I', 'I1', 'in', '1'], false);
           break;
         }
         case COMPONENT_TYPE_IDS.DIG_ELEC_OUT_BRIDGE: {
-          outVal = readInput(comp.id, ['I', 'I1', 'D', 'in'], false);
+          outVal = readInput(comp.id, ['IN1', 'IN', 'I', 'I1', 'D', 'in'], false);
+          electricOutPins.set(`${comp.id}.OUT1`, outVal);
           electricOutPins.set(`${comp.id}.Q`, outVal);
           electricOutPins.set(`${comp.id}.out`, outVal);
           electricOutPins.set(`${comp.id}.1`, outVal);

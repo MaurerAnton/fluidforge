@@ -325,14 +325,17 @@ export class ElectricalSolver {
 
     switch (comp.typeId) {
       case COMPONENT_TYPE_IDS.ELEC_POT_24V:
+        return withDefaults(['L+', '1']);
       case COMPONENT_TYPE_IDS.ELEC_POT_0V:
-        return withDefaults(['1']);
+        return withDefaults(['L-', '1']);
       case COMPONENT_TYPE_IDS.ELEC_JUNCTION:
         return found.size > 0 ? Array.from(found) : ['1', '2', '3', '4'];
       case COMPONENT_TYPE_IDS.ELEC_DC_SOURCE:
-      case COMPONENT_TYPE_IDS.ELEC_AC_SOURCE:
-      case COMPONENT_TYPE_IDS.ELEC_WAVEFORM_GEN:
         return withDefaults(['+', '-']);
+      case COMPONENT_TYPE_IDS.ELEC_AC_SOURCE:
+        return withDefaults(['L', 'N', '+', '-']);
+      case COMPONENT_TYPE_IDS.ELEC_WAVEFORM_GEN:
+        return withDefaults(['OUT', 'GND', '+', '-']);
       case COMPONENT_TYPE_IDS.ELEC_POTENTIOMETER:
         return withDefaults(['1', '2', '3']);
       case COMPONENT_TYPE_IDS.ELEC_SWITCH_CO_PB:
@@ -340,50 +343,82 @@ export class ElectricalSolver {
         return withDefaults(['11', '12', '14']);
       case COMPONENT_TYPE_IDS.ELEC_SWITCH_NO_PB:
       case COMPONENT_TYPE_IDS.ELEC_SWITCH_NO_DETENT:
+        return withDefaults(['1', '2', '13', '14']);
       case COMPONENT_TYPE_IDS.ELEC_CONTACT_NO:
       case COMPONENT_TYPE_IDS.ELEC_LIMIT_NO:
         return withDefaults(['13', '14']);
       case COMPONENT_TYPE_IDS.ELEC_SWITCH_NC_PB:
       case COMPONENT_TYPE_IDS.ELEC_SWITCH_NC_DETENT:
+        return withDefaults(['1', '2', '11', '12']);
       case COMPONENT_TYPE_IDS.ELEC_ESTOP_MUSHROOM:
+        return withDefaults(['11', '12']);
       case COMPONENT_TYPE_IDS.ELEC_CONTACT_NC:
       case COMPONENT_TYPE_IDS.ELEC_LIMIT_NC:
-        return withDefaults(['11', '12']);
+        return withDefaults(['21', '22', '11', '12']);
       case COMPONENT_TYPE_IDS.ELEC_RELAY:
+        return withDefaults(['A1', 'A2', '11', '14']);
       case COMPONENT_TYPE_IDS.ELEC_RELAY_TON:
       case COMPONENT_TYPE_IDS.ELEC_RELAY_TOF:
+        return withDefaults(['A1', 'A2', '15', '18']);
+      case COMPONENT_TYPE_IDS.ELEC_RELAY_COUNTER:
+        return withDefaults(['A1', 'R1', 'A2', '15', '18']);
+      case COMPONENT_TYPE_IDS.ELEC_RELAY_LATCH:
+        return withDefaults(['S1', 'R1', 'A2', '11', '14']);
+      case COMPONENT_TYPE_IDS.ELEC_SAFETY_RELAY:
+        return withDefaults(['S11', 'S21', 'A2', '13', '23']);
       case COMPONENT_TYPE_IDS.ELEC_SOLENOID:
       case COMPONENT_TYPE_IDS.ELEC_SOLENOID_PROP:
         return withDefaults(['A1', 'A2']);
-      case COMPONENT_TYPE_IDS.ELEC_RELAY_COUNTER:
-      case COMPONENT_TYPE_IDS.ELEC_RELAY_LATCH:
-        return withDefaults(['A1', 'A2', 'R1', 'R2']);
       case COMPONENT_TYPE_IDS.ELEC_LAMP:
       case COMPONENT_TYPE_IDS.ELEC_BLINKING_LAMP:
       case COMPONENT_TYPE_IDS.ELEC_BUZZER:
-        return withDefaults(['X1', 'X2']);
+        return withDefaults(['1', '2', 'X1', 'X2']);
       case COMPONENT_TYPE_IDS.ELEC_PID_CONTROLLER:
-        return withDefaults(['sp', 'fb', 'out', '0V']);
+        return withDefaults(['SP', 'PV', 'OUT', 'sp', 'fb', 'out', '0V']);
       case COMPONENT_TYPE_IDS.ELEC_COMPARATOR:
-        return withDefaults(['in+', 'in-', 'out', '0V']);
+        return withDefaults(['IN+', 'IN-', 'OUT', 'in+', 'in-', 'out', '0V']);
       case COMPONENT_TYPE_IDS.ELEC_SIGNAL_CONVERTER:
-        return withDefaults(['in', 'out', '0V']);
+        return withDefaults(['IN', 'OUT', 'in', 'out', '0V']);
       case COMPONENT_TYPE_IDS.ELEC_POS_TRANSMITTER:
-        return withDefaults(['24V', '0V', 'out']);
+        return withDefaults(['IN', 'OUT', 'GND', '24V', '0V', 'out']);
       case COMPONENT_TYPE_IDS.ELEC_PROX_MAG:
       case COMPONENT_TYPE_IDS.ELEC_PROX_IND:
       case COMPONENT_TYPE_IDS.ELEC_PROX_CAP:
       case COMPONENT_TYPE_IDS.ELEC_PROX_OPT:
-        return found.size > 0 ? Array.from(found) : ['1', '3', '4'];
+        return found.size > 0 ? Array.from(found) : ['1', '2', '3'];
+      case COMPONENT_TYPE_IDS.ELEC_PRESSURE_SWITCH:
+        return withDefaults(['1', '3', '4']);
+      case COMPONENT_TYPE_IDS.ELEC_OSCILLOSCOPE_PROBE:
+        return withDefaults(['SIG', '1']);
+      case COMPONENT_TYPE_IDS.ELEC_DC_MOTOR:
+        return withDefaults(['+', '-']);
+      case COMPONENT_TYPE_IDS.ELEC_AC_MOTOR:
+        return withDefaults(['L1', 'N', 'U1', 'V1']);
       default:
         return found.size > 0 ? Array.from(found) : ['1', '2'];
     }
   }
 
   private getPortPair(comp: ComponentInstance, preferredA: string[], preferredB: string[]): [string, string] {
+    // Prefer actually wired ports first so imported .circ aliases (e.g. A/B) and catalog IDs both match cleanly
+    const wired = new Set<string>();
+    for (const w of this.page.wires) {
+      if (w.from.componentId === comp.id) wired.add(w.from.portId);
+      if (w.to.componentId === comp.id) wired.add(w.to.portId);
+    }
     const ports = this.resolveComponentPorts(comp);
-    const a = preferredA.find((p) => ports.includes(p)) ?? ports[0] ?? '1';
-    const b = preferredB.find((p) => ports.includes(p) && p !== a) ?? ports.find((p) => p !== a) ?? '2';
+    const a =
+      preferredA.find((p) => wired.has(p)) ??
+      preferredA.find((p) => ports.includes(p)) ??
+      Array.from(wired)[0] ??
+      ports[0] ??
+      '1';
+    const b =
+      preferredB.find((p) => wired.has(p) && p !== a) ??
+      preferredB.find((p) => ports.includes(p) && p !== a) ??
+      Array.from(wired).find((p) => p !== a) ??
+      ports.find((p) => p !== a) ??
+      '2';
     return [a, b];
   }
 
@@ -398,7 +433,7 @@ export class ElectricalSolver {
     if (hasFault(faults, 'sensor_stuck_high')) return { closed: true, actuated: true };
     if (hasFault(faults, 'sensor_stuck_low')) return { closed: false, actuated: false };
 
-    const manual = inputs.manualStates.get(comp.id) ?? boolParam(comp, 'actuated', false);
+    const manual = inputs.manualStates.get(comp.id) ?? boolParam(comp, 'actuated', boolParam(comp, 'latchedOn', false));
 
     switch (comp.typeId) {
       case COMPONENT_TYPE_IDS.ELEC_SWITCH_NO_PB:
@@ -536,8 +571,16 @@ export class ElectricalSolver {
       for (const p of this.resolveComponentPorts(c)) {
         nodeOf(c.id, p);
       }
+      // Unify explicit GND / 0V / M / L- terminals on active/PLC components to global 0V if not wired elsewhere
+      if (c.typeId === COMPONENT_TYPE_IDS.GRAFCET_PLC_8I8Q || c.typeId === COMPONENT_TYPE_IDS.GRAFCET_PLC_16I16Q) {
+        uf.union(portKey(c.id, 'M'), GROUND_KEY);
+      }
     }
     const numNodes = nextNode - 1;
+    const safeV = (arr: Float64Array, nodeIdx: number): number => {
+      const v = arr[nodeIdx];
+      return v !== undefined && Number.isFinite(v) ? v : 0;
+    };
 
     // 2. Solve nonlinear MNA iteratively (handles diodes, LEDs, Zener diodes cleanly)
     const hasNonLinear = elecComponents.some(
@@ -590,7 +633,7 @@ export class ElectricalSolver {
 
         switch (comp.typeId) {
           case COMPONENT_TYPE_IDS.ELEC_POT_24V: {
-            const p = this.resolveComponentPorts(comp)[0] ?? '1';
+            const p = this.resolveComponentPorts(comp).find((x) => x === 'L+' || x === '1') ?? 'L+';
             const vNom = numParam(comp, 'voltageV', numParam(comp, 'pot', 24));
             stampThevenin(nodeOf(comp.id, p), 0, openFault ? 0 : vNom, openFault ? 1e8 : R_SOURCE_INT);
             break;
@@ -603,7 +646,7 @@ export class ElectricalSolver {
           case COMPONENT_TYPE_IDS.ELEC_DC_SOURCE:
           case COMPONENT_TYPE_IDS.ELEC_AC_SOURCE:
           case COMPONENT_TYPE_IDS.ELEC_WAVEFORM_GEN: {
-            const [pPlus, pMinus] = this.getPortPair(comp, ['+', '1', 'A'], ['-', '2', 'B']);
+            const [pPlus, pMinus] = this.getPortPair(comp, ['+', 'L', 'OUT', '1', 'A'], ['-', 'N', 'GND', '2', 'B']);
             const vSrc =
               comp.typeId === COMPONENT_TYPE_IDS.ELEC_DC_SOURCE
                 ? numParam(comp, 'voltageV', 24)
@@ -709,7 +752,7 @@ export class ElectricalSolver {
           case COMPONENT_TYPE_IDS.ELEC_LIMIT_NO:
           case COMPONENT_TYPE_IDS.ELEC_LIMIT_NC:
           case COMPONENT_TYPE_IDS.ELEC_PRESSURE_SWITCH: {
-            const [p1, p2] = this.getPortPair(comp, ['13', '11', '1', 'A'], ['14', '12', '2', 'B']);
+            const [p1, p2] = this.getPortPair(comp, ['13', '21', '11', '1', 'A'], ['14', '22', '12', '4', '2', 'B']);
             const { closed } = this.isSwitchClosed(comp, inputs);
             stampConductance(nodeOf(comp.id, p1), nodeOf(comp.id, p2), closed ? 1 / R_SWITCH_ON : 1 / R_SWITCH_OFF);
             break;
@@ -721,7 +764,7 @@ export class ElectricalSolver {
             const pCom = ports.includes('11') ? '11' : (ports[0] ?? '11');
             const pNc = ports.includes('12') ? '12' : (ports[1] ?? '12');
             const pNo = ports.includes('14') ? '14' : (ports[2] ?? '14');
-            const manual = inputs.manualStates.get(comp.id) ?? boolParam(comp, 'actuated', false);
+            const manual = inputs.manualStates.get(comp.id) ?? boolParam(comp, 'actuated', boolParam(comp, 'latchedOn', false));
             const coil = comp.links?.coilDesignation || comp.links?.targetLabel || comp.designation;
             const active =
               comp.typeId === COMPONENT_TYPE_IDS.ELEC_CONTACT_CO
@@ -740,13 +783,11 @@ export class ElectricalSolver {
             const ports = this.resolveComponentPorts(comp);
             const { closed } = this.isSwitchClosed(comp, inputs);
             if (ports.length >= 3) {
-              // 3-wire PNP proximity switch: '1' (+24V), '3' (0V), '4' (output)
+              // 3-wire PNP proximity switch: catalog ('1'=24V, '2'=OUT, '3'=0V) or IEC ('1'=24V, '3'=0V, '4'=OUT)
               const pPlus = ports.includes('1') ? '1' : (ports.includes('24V') ? '24V' : ports[0]!);
-              const pOut = ports.includes('4') ? '4' : (ports.includes('out') ? 'out' : ports[ports.length - 1]!);
+              const pOut = ports.includes('4') ? '4' : ports.includes('out') ? 'out' : ports.includes('2') ? '2' : ports[ports.length - 1]!;
               const pGnd = ports.includes('3') ? '3' : (ports.includes('0V') ? '0V' : ports[1]!);
-              // Small quiescent sensor draw
               stampConductance(nodeOf(comp.id, pPlus), nodeOf(comp.id, pGnd), 1 / 2400);
-              // Output connects to +24V supply when closed, else weak pull-down
               stampConductance(nodeOf(comp.id, pPlus), nodeOf(comp.id, pOut), closed ? 1 / 2.0 : 1 / R_SWITCH_OFF);
               if (!closed) {
                 stampConductance(nodeOf(comp.id, pOut), nodeOf(comp.id, pGnd), 1 / 1e5);
@@ -760,14 +801,21 @@ export class ElectricalSolver {
 
           case COMPONENT_TYPE_IDS.ELEC_POS_TRANSMITTER: {
             const ports = this.resolveComponentPorts(comp);
-            const pOut = ports.includes('out') ? 'out' : (ports[ports.length - 1] ?? 'out');
-            const pGnd = ports.includes('0V') ? '0V' : (ports[1] ?? '0V');
+            const pOut = ports.includes('OUT') ? 'OUT' : ports.includes('out') ? 'out' : 'OUT';
+            const pGnd = ports.includes('GND') ? 'GND' : ports.includes('0V') ? '0V' : 'GND';
+            const nGnd = nodeOf(comp.id, pGnd);
             const targetCylId = comp.links?.cylinderId || comp.links?.targetComponentId || '';
-            const stroke = inputs.cylinderStrokes.get(targetCylId) ?? numParam(comp, 'testStrokeRatio', 0);
+            let stroke = inputs.cylinderStrokes.get(targetCylId);
+            if (stroke === undefined && inputs.cylinderStrokes.size > 0) {
+              // Fallback to first cylinder stroke if linked by designation or single-cylinder closed loop
+              const targetLbl = comp.links?.targetLabel;
+              const matchCyl = targetLbl ? this.page.components.find((x) => x.designation === targetLbl) : undefined;
+              stroke = (matchCyl ? inputs.cylinderStrokes.get(matchCyl.id) : undefined) ?? Array.from(inputs.cylinderStrokes.values())[0] ?? 0;
+            }
             const vMinOut = numParam(comp, 'minVoltageV', 0);
             const vMaxOut = numParam(comp, 'maxVoltageV', 10);
-            const vOut = vMinOut + Math.max(0, Math.min(1, stroke)) * (vMaxOut - vMinOut);
-            stampThevenin(nodeOf(comp.id, pOut), nodeOf(comp.id, pGnd), openFault ? 0 : vOut, 10);
+            const vOut = vMinOut + Math.max(0, Math.min(1, stroke ?? 0)) * (vMaxOut - vMinOut);
+            stampThevenin(nodeOf(comp.id, pOut), nGnd > numNodes ? 0 : nGnd, openFault ? 0 : vOut, 10);
             break;
           }
 
@@ -779,24 +827,34 @@ export class ElectricalSolver {
           case COMPONENT_TYPE_IDS.ELEC_SAFETY_RELAY:
           case COMPONENT_TYPE_IDS.ELEC_SOLENOID:
           case COMPONENT_TYPE_IDS.ELEC_SOLENOID_PROP: {
-            const [pA1, pA2] = this.getPortPair(comp, ['A1', '1', 'A'], ['A2', '2', 'B']);
+            const [pA1, pA2] =
+              comp.typeId === COMPONENT_TYPE_IDS.ELEC_SAFETY_RELAY
+                ? this.getPortPair(comp, ['S11', 'A1', '1'], ['A2', '2'])
+                : comp.typeId === COMPONENT_TYPE_IDS.ELEC_RELAY_LATCH
+                  ? this.getPortPair(comp, ['S1', 'A1', '1'], ['A2', '2'])
+                  : this.getPortPair(comp, ['A1', '1', 'A'], ['A2', '2', 'B']);
             const defaultR =
               comp.typeId === COMPONENT_TYPE_IDS.ELEC_SOLENOID || comp.typeId === COMPONENT_TYPE_IDS.ELEC_SOLENOID_PROP
                 ? 120
                 : 550;
             const rCoil = openFault ? 1e9 : shortFault ? 0.05 : Math.max(1, numParam(comp, 'resistanceOhm', defaultR));
             stampConductance(nodeOf(comp.id, pA1), nodeOf(comp.id, pA2), 1 / rCoil);
+            if (comp.typeId === COMPONENT_TYPE_IDS.ELEC_SAFETY_RELAY) {
+              stampConductance(nodeOf(comp.id, 'S21'), nodeOf(comp.id, pA2), 1 / rCoil);
+              const mem = this.getRelayMem(comp.id);
+              // Safety output contact between 13 and 23 closes when safety circuit is latched
+              stampConductance(nodeOf(comp.id, '13'), nodeOf(comp.id, '23'), mem.safetyLatched ? 1 / R_SWITCH_ON : 1 / R_SWITCH_OFF);
+            } else if (comp.typeId === COMPONENT_TYPE_IDS.ELEC_RELAY || comp.typeId === COMPONENT_TYPE_IDS.ELEC_RELAY_LATCH) {
+              const mem = this.getRelayMem(comp.id);
+              stampConductance(nodeOf(comp.id, '11'), nodeOf(comp.id, '14'), mem.energized ? 1 / R_SWITCH_ON : 1 / R_SWITCH_OFF);
+            } else if (comp.typeId === COMPONENT_TYPE_IDS.ELEC_RELAY_TON || comp.typeId === COMPONENT_TYPE_IDS.ELEC_RELAY_TOF || comp.typeId === COMPONENT_TYPE_IDS.ELEC_RELAY_COUNTER) {
+              const mem = this.getRelayMem(comp.id);
+              stampConductance(nodeOf(comp.id, '15'), nodeOf(comp.id, '18'), mem.energized ? 1 / R_SWITCH_ON : 1 / R_SWITCH_OFF);
+            }
             if (comp.typeId === COMPONENT_TYPE_IDS.ELEC_RELAY_COUNTER || comp.typeId === COMPONENT_TYPE_IDS.ELEC_RELAY_LATCH) {
               const ports = this.resolveComponentPorts(comp);
-              if (ports.includes('R1') && ports.includes('R2')) {
-                stampConductance(nodeOf(comp.id, 'R1'), nodeOf(comp.id, 'R2'), 1 / rCoil);
-              }
-            }
-            if (comp.typeId === COMPONENT_TYPE_IDS.ELEC_SAFETY_RELAY) {
-              const mem = this.getRelayMem(comp.id);
-              const ports = this.resolveComponentPorts(comp);
-              if (ports.includes('13') && ports.includes('14')) {
-                stampConductance(nodeOf(comp.id, '13'), nodeOf(comp.id, '14'), mem.safetyLatched ? 1 / R_SWITCH_ON : 1 / R_SWITCH_OFF);
+              if (ports.includes('R1') && ports.includes('A2')) {
+                stampConductance(nodeOf(comp.id, 'R1'), nodeOf(comp.id, ports.includes('R2') ? 'R2' : 'A2'), 1 / rCoil);
               }
             }
             break;
@@ -805,7 +863,7 @@ export class ElectricalSolver {
           case COMPONENT_TYPE_IDS.ELEC_LAMP:
           case COMPONENT_TYPE_IDS.ELEC_BLINKING_LAMP:
           case COMPONENT_TYPE_IDS.ELEC_BUZZER: {
-            const [p1, p2] = this.getPortPair(comp, ['X1', '1', 'A'], ['X2', '2', 'B']);
+            const [p1, p2] = this.getPortPair(comp, ['1', 'X1', 'A'], ['2', 'X2', 'B']);
             const rLoad = openFault ? 1e9 : shortFault ? 0.05 : Math.max(1, numParam(comp, 'resistanceOhm', 240));
             stampConductance(nodeOf(comp.id, p1), nodeOf(comp.id, p2), 1 / rLoad);
             break;
@@ -830,18 +888,14 @@ export class ElectricalSolver {
           }
 
           case COMPONENT_TYPE_IDS.ELEC_PID_CONTROLLER: {
-            const ports = this.resolveComponentPorts(comp);
-            const pSp = ports.includes('sp') ? 'sp' : (ports[0] ?? 'sp');
-            const pFb = ports.includes('fb') ? 'fb' : (ports[1] ?? 'fb');
-            const pOut = ports.includes('out') ? 'out' : (ports[2] ?? 'out');
-            const pGnd = ports.includes('0V') ? '0V' : (ports[3] ?? '0V');
-            const nGnd = nodeOf(comp.id, pGnd);
-            // High input impedance on sp/fb
+            const [pSp, pFb] = this.getPortPair(comp, ['SP', 'sp'], ['PV', 'fb']);
+            const pOut = this.resolveComponentPorts(comp).includes('OUT') ? 'OUT' : 'out';
+            const nGnd = 0;
             stampConductance(nodeOf(comp.id, pSp), nGnd, 1e-6);
             stampConductance(nodeOf(comp.id, pFb), nGnd, 1e-6);
             const pidMem = this.getPidMem(comp.id);
-            const vSp = voltages[nodeOf(comp.id, pSp)]! - voltages[nGnd]!;
-            const vFb = voltages[nodeOf(comp.id, pFb)]! - voltages[nGnd]!;
+            const vSp = safeV(voltages, nodeOf(comp.id, pSp));
+            const vFb = safeV(voltages, nodeOf(comp.id, pFb));
             const kp = numParam(comp, 'kp', 2.0);
             const ki = numParam(comp, 'ki', 1.0);
             const kd = numParam(comp, 'kd', 0.05);
@@ -855,32 +909,25 @@ export class ElectricalSolver {
           }
 
           case COMPONENT_TYPE_IDS.ELEC_COMPARATOR: {
-            const ports = this.resolveComponentPorts(comp);
-            const pInP = ports.includes('in+') ? 'in+' : (ports[0] ?? 'in+');
-            const pInM = ports.includes('in-') ? 'in-' : (ports[1] ?? 'in-');
-            const pOut = ports.includes('out') ? 'out' : (ports[2] ?? 'out');
-            const pGnd = ports.includes('0V') ? '0V' : (ports[3] ?? '0V');
-            const nGnd = nodeOf(comp.id, pGnd);
+            const [pInP, pInM] = this.getPortPair(comp, ['IN+', 'in+'], ['IN-', 'in-']);
+            const pOut = this.resolveComponentPorts(comp).includes('OUT') ? 'OUT' : 'out';
+            const nGnd = 0;
             stampConductance(nodeOf(comp.id, pInP), nGnd, 1e-6);
             stampConductance(nodeOf(comp.id, pInM), nGnd, 1e-6);
-            const vDiff = voltages[nodeOf(comp.id, pInP)]! - voltages[nodeOf(comp.id, pInM)]!;
+            const vDiff = safeV(voltages, nodeOf(comp.id, pInP)) - safeV(voltages, nodeOf(comp.id, pInM));
             const hyst = numParam(comp, 'hysteresisV', 0.1);
             const vHigh = numParam(comp, 'highVoltageV', 24);
-            const outV = vDiff >= hyst ? vHigh : 0;
-            stampThevenin(nodeOf(comp.id, pOut), nGnd, outV, 10);
+            stampThevenin(nodeOf(comp.id, pOut), nGnd, vDiff >= hyst ? vHigh : 0, 10);
             break;
           }
 
           case COMPONENT_TYPE_IDS.ELEC_SIGNAL_CONVERTER: {
-            const ports = this.resolveComponentPorts(comp);
-            const pIn = ports.includes('in') ? 'in' : (ports[0] ?? 'in');
-            const pOut = ports.includes('out') ? 'out' : (ports[1] ?? 'out');
-            const pGnd = ports.includes('0V') ? '0V' : (ports[2] ?? '0V');
-            const nGnd = nodeOf(comp.id, pGnd);
+            const [pIn, pOut] = this.getPortPair(comp, ['IN', 'in'], ['OUT', 'out']);
+            const nGnd = 0;
             stampConductance(nodeOf(comp.id, pIn), nGnd, 1e-6);
             const gain = numParam(comp, 'gain', 1);
             const offset = numParam(comp, 'offsetV', 0);
-            const vIn = voltages[nodeOf(comp.id, pIn)]! - voltages[nGnd]!;
+            const vIn = safeV(voltages, nodeOf(comp.id, pIn));
             stampThevenin(nodeOf(comp.id, pOut), nGnd, vIn * gain + offset, 10);
             break;
           }
@@ -898,11 +945,22 @@ export class ElectricalSolver {
             break;
           }
 
+          case COMPONENT_TYPE_IDS.PLC_IO_BRIDGE: {
+            const dir = strParam(comp, 'direction', 'I').toUpperCase();
+            const nIo = nodeOf(comp.id, 'IO');
+            if (dir === 'Q' || dir === 'AQ' || dir === 'OUT') {
+              const driven = inputs.drivenPins.get(`${comp.id}.IO`) ?? inputs.drivenPins.get(strParam(comp, 'plcVariable', ''));
+              const vOut = typeof driven === 'number' ? driven : driven ? 24 : 0;
+              stampThevenin(nIo, 0, vOut, 2.0);
+            } else {
+              stampConductance(nIo, 0, 1 / 10_000);
+            }
+            break;
+          }
           case COMPONENT_TYPE_IDS.GRAFCET_PLC_8I8Q:
           case COMPONENT_TYPE_IDS.GRAFCET_PLC_16I16Q:
           case COMPONENT_TYPE_IDS.PLC_MODULE_ST:
           case COMPONENT_TYPE_IDS.PLC_MODULE_LD:
-          case COMPONENT_TYPE_IDS.PLC_IO_BRIDGE:
           case COMPONENT_TYPE_IDS.DIG_ELEC_IN_BRIDGE:
           case COMPONENT_TYPE_IDS.DIG_ELEC_OUT_BRIDGE: {
             const ports = this.resolveComponentPorts(comp);
@@ -992,9 +1050,9 @@ export class ElectricalSolver {
 
       switch (comp.typeId) {
         case COMPONENT_TYPE_IDS.ELEC_POT_24V: {
-          const p = this.resolveComponentPorts(comp)[0] ?? '1';
+          const p = this.resolveComponentPorts(comp).find((x) => x === 'L+' || x === '1') ?? 'L+';
           const vNom = numParam(comp, 'voltageV', numParam(comp, 'pot', 24));
-          const vNode = voltages[nodeOf(comp.id, p)]!;
+          const vNode = safeV(voltages, nodeOf(comp.id, p));
           vDrop = vNode;
           currentA = openFault ? 0 : (vNom - vNode) / R_SOURCE_INT;
           energized = !openFault && vNode > 1;
@@ -1017,13 +1075,13 @@ export class ElectricalSolver {
         case COMPONENT_TYPE_IDS.ELEC_DC_SOURCE:
         case COMPONENT_TYPE_IDS.ELEC_AC_SOURCE:
         case COMPONENT_TYPE_IDS.ELEC_WAVEFORM_GEN: {
-          const [pPlus, pMinus] = this.getPortPair(comp, ['+', '1', 'A'], ['-', '2', 'B']);
+          const [pPlus, pMinus] = this.getPortPair(comp, ['+', 'L', 'OUT', '1', 'A'], ['-', 'N', 'GND', '2', 'B']);
           const vSrc =
             comp.typeId === COMPONENT_TYPE_IDS.ELEC_DC_SOURCE
               ? numParam(comp, 'voltageV', 24)
               : this.computeWaveformVoltage(comp, this.simTimeS);
           const rInt = Math.max(R_SOURCE_INT, numParam(comp, 'internalResistanceOhm', R_SOURCE_INT));
-          vDrop = voltages[nodeOf(comp.id, pPlus)]! - voltages[nodeOf(comp.id, pMinus)]!;
+          vDrop = safeV(voltages, nodeOf(comp.id, pPlus)) - safeV(voltages, nodeOf(comp.id, pMinus));
           currentA = openFault ? 0 : (vSrc - vDrop) / rInt;
           energized = Math.abs(vDrop) > 0.5;
           if (Math.abs(currentA) > SHORT_CIRCUIT_CURRENT_A) {
@@ -1134,7 +1192,7 @@ export class ElectricalSolver {
         }
         case COMPONENT_TYPE_IDS.ELEC_SWITCH_CO_PB:
         case COMPONENT_TYPE_IDS.ELEC_CONTACT_CO: {
-          const manual = inputs.manualStates.get(comp.id) ?? boolParam(comp, 'actuated', false);
+          const manual = inputs.manualStates.get(comp.id) ?? boolParam(comp, 'actuated', boolParam(comp, 'latchedOn', false));
           const coil = comp.links?.coilDesignation || comp.links?.targetLabel || comp.designation;
           actuated = comp.typeId === COMPONENT_TYPE_IDS.ELEC_CONTACT_CO ? this.lastEnergizedRelays.has(coil) || manual : manual;
           energized = actuated;
@@ -1163,12 +1221,39 @@ export class ElectricalSolver {
         case COMPONENT_TYPE_IDS.ELEC_RELAY_COUNTER:
         case COMPONENT_TYPE_IDS.ELEC_RELAY_LATCH:
         case COMPONENT_TYPE_IDS.ELEC_SAFETY_RELAY: {
-          const [pA1, pA2] = this.getPortPair(comp, ['A1', '1', 'A'], ['A2', '2', 'B']);
+          const [pA1, pA2] =
+            comp.typeId === COMPONENT_TYPE_IDS.ELEC_SAFETY_RELAY
+              ? this.getPortPair(comp, ['S11', 'A1', '1'], ['A2', '2'])
+              : comp.typeId === COMPONENT_TYPE_IDS.ELEC_RELAY_LATCH
+                ? this.getPortPair(comp, ['S1', 'A1', '1'], ['A2', '2'])
+                : this.getPortPair(comp, ['A1', '1', 'A'], ['A2', '2', 'B']);
           const rCoil = openFault ? 1e9 : shortFault ? 0.05 : Math.max(1, numParam(comp, 'resistanceOhm', 550));
-          vDrop = voltages[nodeOf(comp.id, pA1)]! - voltages[nodeOf(comp.id, pA2)]!;
+          vDrop = safeV(voltages, nodeOf(comp.id, pA1)) - safeV(voltages, nodeOf(comp.id, pA2));
           currentA = vDrop / rCoil;
           const vMin = numParam(comp, 'vMin', 18);
-          const coilPowered = !openFault && Math.abs(vDrop) >= vMin;
+          let coilPowered = !openFault && Math.abs(vDrop) >= vMin;
+          if (comp.typeId === COMPONENT_TYPE_IDS.ELEC_SAFETY_RELAY) {
+            const vCh2 = safeV(voltages, nodeOf(comp.id, 'S21')) - safeV(voltages, nodeOf(comp.id, pA2));
+            const ch1Ok = !openFault && Math.abs(vDrop) >= vMin;
+            const ch2Ok = !openFault && Math.abs(vCh2) >= vMin;
+            coilPowered = ch1Ok;
+            const mem = this.getRelayMem(comp.id);
+            const resetPressed = inputs.manualStates.get(comp.id) ?? false;
+            const autoRst = strParam(comp, 'resetMode', 'auto').toLowerCase() !== 'manual' && boolParam(comp, 'autoReset', true);
+            if (!ch1Ok) {
+              mem.safetyLatched = false;
+            } else if (ch2Ok || resetPressed || autoRst) {
+              mem.safetyLatched = true;
+            }
+            mem.energized = mem.safetyLatched;
+            energized = mem.energized;
+            extra.timerElapsedS = mem.timerS;
+            if (energized) {
+              nextEnergizedRelays.add(comp.designation);
+              nextEnergizedRelays.add(comp.id);
+            }
+            break;
+          }
           const mem = this.getRelayMem(comp.id);
 
           if (comp.typeId === COMPONENT_TYPE_IDS.ELEC_RELAY) {
@@ -1238,11 +1323,16 @@ export class ElectricalSolver {
             mem.energized = mem.latched;
           } else if (comp.typeId === COMPONENT_TYPE_IDS.ELEC_SAFETY_RELAY) {
             const resetPressed = inputs.manualStates.get(comp.id) ?? false;
+            const autoRst = strParam(comp, 'resetMode', 'auto').toLowerCase() !== 'manual' && boolParam(comp, 'autoReset', true);
             if (!coilPowered) {
               mem.safetyLatched = false;
-            } else if (resetPressed || boolParam(comp, 'autoReset', true)) {
+            } else if (resetPressed || autoRst) {
               mem.safetyLatched = true;
+            } else {
+              // In manual reset mode, rising edge on S21 (Start/Reset channel) latches safety relay once S11 (E-stop) is closed!
+              if (coilPowered && !mem.prevCoilHigh) mem.safetyLatched = true;
             }
+            mem.prevCoilHigh = coilPowered;
             mem.energized = mem.safetyLatched;
           }
 
@@ -1298,9 +1388,9 @@ export class ElectricalSolver {
         case COMPONENT_TYPE_IDS.ELEC_LAMP:
         case COMPONENT_TYPE_IDS.ELEC_BLINKING_LAMP:
         case COMPONENT_TYPE_IDS.ELEC_BUZZER: {
-          const [p1, p2] = this.getPortPair(comp, ['X1', '1', 'A'], ['X2', '2', 'B']);
+          const [p1, p2] = this.getPortPair(comp, ['1', 'X1', 'A'], ['2', 'X2', 'B']);
           const rLoad = openFault ? 1e9 : shortFault ? 0.05 : Math.max(1, numParam(comp, 'resistanceOhm', 240));
-          vDrop = voltages[nodeOf(comp.id, p1)]! - voltages[nodeOf(comp.id, p2)]!;
+          vDrop = safeV(voltages, nodeOf(comp.id, p1)) - safeV(voltages, nodeOf(comp.id, p2));
           currentA = vDrop / rLoad;
           const powered = !openFault && Math.abs(vDrop) >= numParam(comp, 'vMin', 12);
           if (comp.typeId === COMPONENT_TYPE_IDS.ELEC_BLINKING_LAMP) {
@@ -1316,17 +1406,18 @@ export class ElectricalSolver {
           const mMem = this.getMotorMem(comp.id);
           const rArm = openFault ? 1e9 : shortFault ? 0.05 : Math.max(0.2, numParam(comp, 'armatureResistanceOhm', 4.0));
           const kt = numParam(comp, 'ktNmPerA', 0.07);
-          const ke = numParam(comp, 'keVPerRadS', 0.07);
+          const ke = numParam(comp, 'keVPerRadS', numParam(comp, 'backEmfConst', 0.07));
           const inertia = Math.max(1e-5, numParam(comp, 'inertiaKgM2', 0.0005));
           const bFric = Math.max(1e-6, numParam(comp, 'viscousFriction', 0.0002));
           const loadTorque = numParam(comp, 'loadTorqueNm', 0);
 
-          vDrop = voltages[nodeOf(comp.id, p1)]! - voltages[nodeOf(comp.id, p2)]!;
+          vDrop = safeV(voltages, nodeOf(comp.id, p1)) - safeV(voltages, nodeOf(comp.id, p2));
           const backEmf = ke * mMem.omegaRadS;
           currentA = openFault ? 0 : (vDrop - backEmf) / rArm;
           const elecTorque = kt * currentA;
           const netTorque = elecTorque - bFric * mMem.omegaRadS - Math.sign(mMem.omegaRadS || elecTorque) * loadTorque;
           mMem.omegaRadS += (netTorque / inertia) * dt;
+          if (!Number.isFinite(mMem.omegaRadS)) mMem.omegaRadS = 0;
           if (Math.abs(vDrop) < 0.05 && Math.abs(mMem.omegaRadS) < 0.1) mMem.omegaRadS = 0;
           mMem.angleDeg = (mMem.angleDeg + (mMem.omegaRadS * 180) / Math.PI * dt) % 360;
           extra.rpm = (mMem.omegaRadS * 60) / (2 * Math.PI);
@@ -1354,14 +1445,10 @@ export class ElectricalSolver {
           break;
         }
         case COMPONENT_TYPE_IDS.ELEC_PID_CONTROLLER: {
-          const ports = this.resolveComponentPorts(comp);
-          const pSp = ports.includes('sp') ? 'sp' : (ports[0] ?? 'sp');
-          const pFb = ports.includes('fb') ? 'fb' : (ports[1] ?? 'fb');
-          const pOut = ports.includes('out') ? 'out' : (ports[2] ?? 'out');
-          const pGnd = ports.includes('0V') ? '0V' : (ports[3] ?? '0V');
-          const nGnd = nodeOf(comp.id, pGnd);
-          const vSp = voltages[nodeOf(comp.id, pSp)]! - voltages[nGnd]!;
-          const vFb = voltages[nodeOf(comp.id, pFb)]! - voltages[nGnd]!;
+          const [pSp, pFb] = this.getPortPair(comp, ['SP', 'sp'], ['PV', 'fb']);
+          const pOut = this.resolveComponentPorts(comp).includes('OUT') ? 'OUT' : 'out';
+          const vSp = safeV(voltages, nodeOf(comp.id, pSp));
+          const vFb = safeV(voltages, nodeOf(comp.id, pFb));
           const pidMem = this.getPidMem(comp.id);
           const err = vSp - vFb;
           const kp = numParam(comp, 'kp', 2.0);
@@ -1370,32 +1457,31 @@ export class ElectricalSolver {
           const outMax = numParam(comp, 'outMaxV', 10);
           const nextInt = pidMem.integral + err * dt;
           const unsat = kp * err + ki * nextInt;
-          // Anti-windup conditional integration
           if ((unsat < outMax && unsat > outMin) || (unsat >= outMax && err < 0) || (unsat <= outMin && err > 0)) {
             pidMem.integral = nextInt;
           }
           pidMem.prevError = err;
-          vDrop = voltages[nodeOf(comp.id, pOut)]! - voltages[nGnd]!;
+          vDrop = safeV(voltages, nodeOf(comp.id, pOut));
           extra.controlSignal = vDrop / Math.max(1, Math.max(Math.abs(outMax), Math.abs(outMin)));
           energized = Math.abs(vDrop) > 0.05;
           break;
         }
         case COMPONENT_TYPE_IDS.ELEC_VOLTMETER: {
           const [p1, p2] = this.getPortPair(comp, ['+', '1', 'A'], ['-', '2', 'B']);
-          vDrop = voltages[nodeOf(comp.id, p1)]! - voltages[nodeOf(comp.id, p2)]!;
+          vDrop = safeV(voltages, nodeOf(comp.id, p1)) - safeV(voltages, nodeOf(comp.id, p2));
           energized = Math.abs(vDrop) > 0.01;
           break;
         }
         case COMPONENT_TYPE_IDS.ELEC_AMMETER: {
           const [p1, p2] = this.getPortPair(comp, ['+', '1', 'A'], ['-', '2', 'B']);
-          vDrop = voltages[nodeOf(comp.id, p1)]! - voltages[nodeOf(comp.id, p2)]!;
+          vDrop = safeV(voltages, nodeOf(comp.id, p1)) - safeV(voltages, nodeOf(comp.id, p2));
           currentA = vDrop / 0.01;
           energized = Math.abs(currentA) > 1e-4;
           break;
         }
         case COMPONENT_TYPE_IDS.ELEC_STOPWATCH: {
-          const [p1, p2] = this.getPortPair(comp, ['+', '1', 'A'], ['-', '2', 'B']);
-          vDrop = voltages[nodeOf(comp.id, p1)]! - voltages[nodeOf(comp.id, p2)]!;
+          const [p1, p2] = this.getPortPair(comp, ['START', '+', '1', 'A'], ['STOP', '-', '2', 'B']);
+          vDrop = safeV(voltages, nodeOf(comp.id, p1)) - safeV(voltages, nodeOf(comp.id, p2));
           let elapsed = this.stopwatchTimes.get(comp.id) ?? 0;
           if (Math.abs(vDrop) >= 12) {
             elapsed += dt;
@@ -1406,8 +1492,8 @@ export class ElectricalSolver {
           break;
         }
         case COMPONENT_TYPE_IDS.ELEC_OSCILLOSCOPE_PROBE: {
-          const p = this.resolveComponentPorts(comp)[0] ?? '1';
-          vDrop = voltages[nodeOf(comp.id, p)]!;
+          const p = this.resolveComponentPorts(comp).find((x) => x === 'SIG' || x === '1') ?? 'SIG';
+          vDrop = safeV(voltages, nodeOf(comp.id, p));
           energized = Math.abs(vDrop) > 0.05;
           break;
         }

@@ -304,16 +304,25 @@ export class HydraulicSolver {
     }
 
     const nodeOf = (compId: string, portId: string): string => uf.find(portKey(compId, portId));
+    const pickPort = (compId: string, candidates: string[]): string => {
+      for (const p of candidates) {
+        if (connectedPorts.has(portKey(compId, p))) return p;
+      }
+      return candidates[0]!;
+    };
     const getP = (root: string): number => this.nodePressures.get(root) ?? 0;
 
     // Identify tank nodes (clamped to 0 bar gauge return reservoir)
     const tankRoots = new Set<string>();
     for (const c of hydComps) {
       if (c.typeId === COMPONENT_TYPE_IDS.HYD_TANK) {
-        const p = connectedPorts.has(portKey(c.id, 'T')) ? 'T' : '1';
-        tankRoots.add(nodeOf(c.id, p));
+        for (const tp of ['T', '1', '2']) {
+          if (connectedPorts.has(portKey(c.id, tp))) tankRoots.add(nodeOf(c.id, tp));
+        }
       } else if (c.typeId === COMPONENT_TYPE_IDS.HYD_POWER_PACK) {
-        if (connectedPorts.has(portKey(c.id, 'T'))) tankRoots.add(nodeOf(c.id, 'T'));
+        for (const tp of ['T', '2']) {
+          if (connectedPorts.has(portKey(c.id, tp))) tankRoots.add(nodeOf(c.id, tp));
+        }
       }
     }
 
@@ -415,7 +424,7 @@ export class HydraulicSolver {
 
         switch (c.typeId) {
           case COMPONENT_TYPE_IDS.HYD_PUMP_FIXED: {
-            const pOutPort = connectedPorts.has(portKey(c.id, 'P')) ? 'P' : '2';
+            const pOutPort = pickPort(c.id, ['1', 'P']);
             const rOut = nodeOf(c.id, pOutPort);
             const flowLMin = numParam(c, 'flowLMin', 12) * clogScale;
             const maxP = numParam(c, 'maxPressureBar', 250);
@@ -428,7 +437,7 @@ export class HydraulicSolver {
             break;
           }
           case COMPONENT_TYPE_IDS.HYD_PUMP_VARIABLE: {
-            const pOutPort = connectedPorts.has(portKey(c.id, 'P')) ? 'P' : '2';
+            const pOutPort = pickPort(c.id, ['1', 'P']);
             const rOut = nodeOf(c.id, pOutPort);
             const qMax = numParam(c, 'maxFlowLMin', numParam(c, 'flowLMin', 20)) * clogScale;
             const pComp = numParam(c, 'compensatorPressureBar', 100);
@@ -441,7 +450,7 @@ export class HydraulicSolver {
             break;
           }
           case COMPONENT_TYPE_IDS.HYD_POWER_PACK: {
-            const rP = nodeOf(c.id, 'P');
+            const rP = nodeOf(c.id, pickPort(c.id, ['1', 'P']));
             const qPump = numParam(c, 'flowLMin', 12) * clogScale;
             const pRelief = numParam(c, 'reliefPressureBar', 80);
             const pCur = getP(rP);
@@ -613,8 +622,8 @@ export class HydraulicSolver {
             const areaA = Math.PI * rBore * rBore;
             const areaB = Math.max(areaA * 0.25, Math.PI * (rBore * rBore - rRod * rRod));
 
-            const rA = nodeOf(c.id, 'A');
-            const rB = cfg.acting === 'single' ? '' : nodeOf(c.id, 'B');
+            const rA = nodeOf(c.id, cfg.acting === 'single' ? pickPort(c.id, ['2', 'A', '4']) : pickPort(c.id, ['4', 'A']));
+            const rB = cfg.acting === 'single' ? '' : nodeOf(c.id, pickPort(c.id, ['2', 'B']));
             addVol(rA, 0.08 + areaA * st.posM * 1000);
             if (rB) addVol(rB, 0.08 + areaB * (strokeM - st.posM) * 1000);
 
@@ -660,8 +669,8 @@ export class HydraulicSolver {
             break;
           }
           case COMPONENT_TYPE_IDS.HYD_MOTOR: {
-            const rA = nodeOf(c.id, 'A');
-            const rB = nodeOf(c.id, 'B');
+            const rA = nodeOf(c.id, pickPort(c.id, ['1', 'A']));
+            const rB = nodeOf(c.id, pickPort(c.id, ['2', 'B']));
             const pA = getP(rA);
             const pB = getP(rB);
             let ms = this.motorStates.get(c.id);
@@ -719,8 +728,8 @@ export class HydraulicSolver {
         const st = this.getCylState(c);
         const posMm = st.posM * 1000;
         const ratio = cfg.strokeMm > 0 ? posMm / cfg.strokeMm : 0;
-        const pA = getP(nodeOf(c.id, 'A'));
-        const pB = cfg.acting === 'single' ? 0 : getP(nodeOf(c.id, 'B'));
+        const pA = getP(nodeOf(c.id, cfg.acting === 'single' ? pickPort(c.id, ['2', 'A', '4']) : pickPort(c.id, ['4', 'A'])));
+        const pB = cfg.acting === 'single' ? 0 : getP(nodeOf(c.id, pickPort(c.id, ['2', 'B'])));
         cylStrokes.set(c.id, ratio);
         for (const mk of cfg.markers) {
           if (posMm >= Math.min(mk.startMm, mk.endMm) - 1.5 && posMm <= Math.max(mk.startMm, mk.endMm) + 1.5) {

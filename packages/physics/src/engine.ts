@@ -62,6 +62,7 @@ export class SimulationEngine {
   private lastCylinderStrokes = new Map<string, number>();
   private lastFluidPressures = new Map<string, number>();
   private lastElectricSensedPins = new Map<string, { high: boolean; voltageV: number }>();
+  private lastElectricComponentStates: Record<string, ComponentRuntimeState> = {};
   private lastDrivenElectricPins = new Map<string, boolean | number>();
   private lastSolenoidOutputs = new Map<
     string,
@@ -233,7 +234,7 @@ export class SimulationEngine {
       faultsByComponent: faultsByComp,
     });
 
-    // 3. Gather logical inputs for GRAFCET & PLC (from sensed electrical PLC pins, markers, switches, external I/O)
+    // 3. Gather logical inputs for GRAFCET & PLC (from sensed electrical PLC pins, markers, switches, electrical states, external I/O)
     const logicInputs: Record<string, boolean | number> = { ...extInputs };
     for (const mk of this.lastActiveMarkers) {
       logicInputs[mk] = true;
@@ -242,6 +243,18 @@ export class SimulationEngine {
       logicInputs[k] = s.high;
     }
     for (const c of this.page.components) {
+      const prevSt = this.lastElectricComponentStates[c.id];
+      if (prevSt) {
+        if (c.typeId.startsWith('elec.switch_') || c.typeId === COMPONENT_TYPE_IDS.ELEC_ESTOP_MUSHROOM) {
+          // For NC E-stop / NC switches, energized reflects closed circuit continuity; for NO switches, actuated reflects press/latch
+          logicInputs[c.designation] = c.typeId.includes('_nc_') || c.typeId === COMPONENT_TYPE_IDS.ELEC_ESTOP_MUSHROOM
+            ? !prevSt.actuated
+            : Boolean(prevSt.actuated);
+        } else if (c.typeId === COMPONENT_TYPE_IDS.PLC_IO_BRIDGE) {
+          const pin = this.lastElectricSensedPins.get(`${c.id}.IO`) ?? this.lastElectricSensedPins.get(`${c.id}.IN`);
+          logicInputs[c.designation] = pin ? pin.high : Boolean(prevSt.energized);
+        }
+      }
       if (effectiveManual.has(c.id)) {
         logicInputs[c.designation] = effectiveManual.get(c.id)!;
       }
@@ -279,12 +292,13 @@ export class SimulationEngine {
       }
     }
 
+    const plcMappedOutputs: Record<string, boolean | number> = {};
     for (const prog of this.page.plcPrograms) {
       if (!prog.enabled) continue;
       const mappedIn: Record<string, boolean | number> = {};
       for (const bind of prog.ioMapping) {
         if (bind.direction === 'I' || bind.direction === 'AI') {
-          const val = logicInputs[bind.label] ?? this.findPinValueByLabel(bind.label) ?? false;
+          const val = logicInputs[bind.label] ?? logicInputs[bind.plcVar] ?? this.findPinValueByLabel(bind.label) ?? false;
           mappedIn[bind.plcVar] = val;
         }
       }
@@ -311,6 +325,8 @@ export class SimulationEngine {
         if (bind.direction === 'Q' || bind.direction === 'AQ') {
           const val = outVars[bind.plcVar];
           if (val !== undefined) {
+            plcMappedOutputs[bind.label] = val;
+            nextDrivenPins.set(bind.plcVar, val);
             this.drivePlcOutputByLabel(bind.label, val, nextDrivenPins);
           }
         }
@@ -332,19 +348,23 @@ export class SimulationEngine {
       faultsByComponent: faultsByComp,
     });
 
-    // Also allow direct GRAFCET/PLC solenoid variable names when no electrical solenoid coil is wired
+    // Also allow direct GRAFCET/PLC solenoid variable names when mapped via ioMapping or GRAFCET action
     const mergedSolenoids = new Map(elecRes.solenoidOutputs);
-    for (const [varName, val] of Object.entries({ ...gcRes.outputs, ...plcVars })) {
-      if (!mergedSolenoids.has(varName) && (typeof val === 'boolean' || typeof val === 'number')) {
+    for (const [varName, val] of Object.entries({ ...gcRes.outputs, ...plcVars, ...plcMappedOutputs })) {
+      if (typeof val === 'boolean' || typeof val === 'number') {
         const numVal = typeof val === 'number' ? val : val ? 1 : 0;
-        mergedSolenoids.set(varName, {
-          energized: numVal > 0.5,
-          signal: numVal,
-          voltageV: numVal * 24,
-          componentId: varName,
-          designation: varName,
-          targetLabel: varName,
-        });
+        const existing = mergedSolenoids.get(varName);
+        if (!existing || (!existing.energized && numVal > 0.5)) {
+          mergedSolenoids.set(varName, {
+            energized: numVal > 0.5,
+            signal: numVal,
+            voltageV: numVal * 24,
+            componentId: existing?.componentId ?? varName,
+            designation: varName,
+            targetLabel: existing?.targetLabel ?? varName,
+            targetValveId: existing?.targetValveId,
+          });
+        }
       }
     }
 
@@ -369,6 +389,7 @@ export class SimulationEngine {
     this.lastCylinderStrokes = new Map([...pneuRes.cylinderStrokes, ...hydRes.cylinderStrokes]);
     this.lastFluidPressures = new Map([...pneuRes.fluidPressures, ...hydRes.fluidPressures]);
     this.lastElectricSensedPins = elecRes.sensedPins;
+    this.lastElectricComponentStates = elecRes.components;
     this.lastDrivenElectricPins = nextDrivenPins;
     this.lastSolenoidOutputs = mergedSolenoids;
 

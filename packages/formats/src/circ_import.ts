@@ -254,7 +254,7 @@ function resolveFluidSimObjectRef(objectRef: string, rawParams: Record<string, s
   if (ref.includes('pneu.valvegroup.controlblockfortwohand')) return COMPONENT_TYPE_IDS.PNEU_TWO_HAND_START;
   if (ref.includes('pneu.valvegroup.taa')) return COMPONENT_TYPE_IDS.PNEU_STEP_MODULE_TAA;
   if (ref.includes('pneu.valvegroup.tab')) return COMPONENT_TYPE_IDS.PNEU_STEP_MODULE_TAB;
-  if (ref.includes('pneu.vacuum.vacuumgenerator')) return COMPONENT_TYPE_IDS.PNEU_VACUUM_GENERATOR;
+  if (ref.includes('pneu.vacuum.vacuumgenerator') || ref.includes('pneu.vacuum.vacuumefficiencyvalve')) return COMPONENT_TYPE_IDS.PNEU_VACUUM_GENERATOR;
   if (ref.includes('pneu.vacuum.vacuumsuctioncup')) return COMPONENT_TYPE_IDS.PNEU_SUCTION_CUP;
   if (ref.includes('pneu.vacuum.vacuumswitch')) return COMPONENT_TYPE_IDS.PNEU_VACUUM_SWITCH;
   if (ref.includes('pneu.sensor.manometer')) return COMPONENT_TYPE_IDS.PNEU_MANOMETER;
@@ -308,8 +308,11 @@ function resolveFluidSimObjectRef(objectRef: string, rawParams: Record<string, s
   if (ref.includes('et.sensor.amperemeter')) return COMPONENT_TYPE_IDS.ELEC_AMMETER;
   if (ref.includes('et.sensor.stopwatch')) return COMPONENT_TYPE_IDS.ELEC_STOPWATCH;
   if (ref.includes('et.sensor.positiontransmitter') || ref.includes('et.sensor.positionsensor')) return COMPONENT_TYPE_IDS.ELEC_POS_TRANSMITTER;
+  if (ref.includes('et.sensor.pressuresensor')) return COMPONENT_TYPE_IDS.PNEU_PRESSURE_SENSOR;
+  if (ref.includes('et.sensor.flowsensor')) return COMPONENT_TYPE_IDS.PNEU_FLOW_SENSOR;
   if (ref.includes('et.controller.controllerpid')) return COMPONENT_TYPE_IDS.ELEC_PID_CONTROLLER;
-  if (ref.includes('et.controller.comparator')) return COMPONENT_TYPE_IDS.ELEC_COMPARATOR;
+  if (ref.includes('et.controller.controllers') || ref.includes('et.controller.comparator')) return COMPONENT_TYPE_IDS.ELEC_COMPARATOR;
+  if (ref.includes('et.io.ddein') || ref.includes('et.io.ddeout')) return COMPONENT_TYPE_IDS.PLC_IO_BRIDGE;
 
   if (ref.includes('digital.logo.andthreeinputswithramp')) return COMPONENT_TYPE_IDS.DIG_AND_EDGE;
   if (ref.includes('digital.logo.and')) return COMPONENT_TYPE_IDS.DIG_AND;
@@ -317,6 +320,7 @@ function resolveFluidSimObjectRef(objectRef: string, rawParams: Record<string, s
   if (ref.includes('digital.logo.nor')) return COMPONENT_TYPE_IDS.DIG_NOR;
   if (ref.includes('digital.logo.or')) return COMPONENT_TYPE_IDS.DIG_OR;
   if (ref.includes('digital.logo.xor')) return COMPONENT_TYPE_IDS.DIG_XOR;
+  if (ref.includes('digital.logo.bufferd')) return COMPONENT_TYPE_IDS.DIG_FF_D;
   if (ref.includes('digital.logo.not')) return COMPONENT_TYPE_IDS.DIG_NOT;
   if (ref.includes('digital.logo.hi')) return COMPONENT_TYPE_IDS.DIG_HI;
   if (ref.includes('digital.logo.lo')) return COMPONENT_TYPE_IDS.DIG_LO;

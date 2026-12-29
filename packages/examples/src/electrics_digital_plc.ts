@@ -571,8 +571,8 @@ function buildElecMotorSafety(): FluidForgeProject {
     description: 'Machine Run / Reset pushbutton',
   });
   addComponent(ctx, 'cmp-fuse', COMPONENT_TYPE_IDS.ELEC_FUSE, '-F1', 410, 114, {
-    params: { ratedCurrentA: 3.0, internalResistanceOhm: 0.02 },
-    description: 'Motor branch overcurrent fuse (3 A)',
+    params: { ratedCurrentA: 8.0, internalResistanceOhm: 0.02 },
+    description: 'Motor branch overcurrent fuse (8 A, handles 6 A starting inrush)',
   });
   addComponent(ctx, 'cmp-ammeter', COMPONENT_TYPE_IDS.ELEC_AMMETER, '-PA1', 505, 114, {
     params: { shuntResistanceOhm: 0.01, rangeMaxA: 10 },
@@ -593,15 +593,12 @@ function buildElecMotorSafety(): FluidForgeProject {
     description: 'Motor energized / safe-to-run indicator lamp',
   });
 
-  // Safety input chain: 24V -> E-Stop -> safety relay S11 & S21 (dual channel bridged from E-Stop)
+  // Safety input chain: 24V -> E-Stop -> safety relay S11 (CH1), and E-Stop -> Start/Reset PB -> S21 (CH2/Reset)
   addWire(ctx, 'electric', ['cmp-24v', 'L+'], ['cmp-estop', '11'], { label: 'L+24V', wireColor: '#dc2626' });
   addWire(ctx, 'electric', ['cmp-estop', '12'], ['cmp-pnoz', 'S11'], { label: 'SafeCh1', wireColor: '#dc2626' });
-  addWire(ctx, 'electric', ['cmp-estop', '12'], ['cmp-pnoz', 'S21'], { label: 'SafeCh2', wireColor: '#dc2626' });
+  addWire(ctx, 'electric', ['cmp-estop', '12'], ['cmp-sb-start', '1'], { label: 'ResetFeed', wireColor: '#dc2626' });
+  addWire(ctx, 'electric', ['cmp-sb-start', '2'], ['cmp-pnoz', 'S21'], { label: 'SafeCh2Reset', wireColor: '#16a34a' });
   addWire(ctx, 'electric', ['cmp-pnoz', 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
-
-  // Reset / enable pushbutton
-  addWire(ctx, 'electric', ['cmp-24v', 'L+'], ['cmp-sb-start', '1'], { label: 'L+24V', wireColor: '#dc2626' });
-  addWire(ctx, 'electric', ['cmp-sb-start', '2'], ['cmp-pnoz', 'A2'], { label: 'ResetLoop', wireColor: '#111827' });
 
   // Safety output gating motor branch
   addWire(ctx, 'electric', ['cmp-24v', 'L+'], ['cmp-pnoz', '13'], { label: 'L+24V', wireColor: '#dc2626' });

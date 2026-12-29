@@ -3,6 +3,11 @@
   "version": "1.0.0",
   "license": "AGPL-3.0-only",
   "description": "Cross-platform Electron desktop shell for FluidForge",
+  "homepage": "https://github.com/MaurerAnton/fluidforge",
+  "author": {
+    "name": "FluidForge Contributors",
+    "email": "fluidforge@users.noreply.github.com"
+  },
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
@@ -31,6 +36,7 @@
     ],
     "linux": {
       "category": "Science;Education;Engineering",
+      "maintainer": "FluidForge Contributors <fluidforge@users.noreply.github.com>",
       "target": ["AppImage", "deb"]
     },
     "win": {

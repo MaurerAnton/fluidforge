@@ -80,6 +80,7 @@ export class WorkbenchDockController {
   private selectedPlcIndex = 0;
   private lastFaultManager: FaultManager | null = null;
   private lastDark = false;
+  private lastPlcCompileStatus: { progId: string; text: string; ok: boolean } | null = null;
 
   constructor(bodyEl: HTMLElement) {
     this.bodyEl = bodyEl;
@@ -371,7 +372,16 @@ export class WorkbenchDockController {
     const progIdx = Math.max(0, Math.min(this.selectedPlcIndex, programs.length - 1));
     const prog = programs[progIdx]!;
     if (prog.language === 'ST') {
-      const statusSpan = el('span', { style: 'font-size:11px;', 'data-testid': 'plc-st-status' }, ['Ready']);
+      const savedStatus = this.lastPlcCompileStatus?.progId === prog.id ? this.lastPlcCompileStatus : null;
+      const statusSpan = el(
+        'span',
+        {
+          style: 'font-size:11px;',
+          class: savedStatus ? (savedStatus.ok ? 'ff-badge-ok' : 'ff-badge-err') : '',
+          'data-testid': 'plc-st-status',
+        },
+        [savedStatus ? savedStatus.text : 'Ready']
+      );
       const textarea = el('textarea', { class: 'ff-code-editor', 'data-testid': 'plc-st-editor' });
       textarea.value = prog.sourceText ?? '';
 
@@ -380,11 +390,16 @@ export class WorkbenchDockController {
         const eng = new StructuredTextEngine();
         const compiled = eng.compile(textarea.value);
         if (compiled.errors.length > 0) {
-          statusSpan.textContent = `Syntax Error (L${compiled.errors[0]!.line}): ${compiled.errors[0]!.message}`;
+          const msg = `Syntax Error (L${compiled.errors[0]!.line}): ${compiled.errors[0]!.message}`;
+          this.lastPlcCompileStatus = { progId: prog.id, text: msg, ok: false };
+          statusSpan.textContent = msg;
           statusSpan.className = 'ff-badge-err';
         } else {
-          statusSpan.textContent = 'Compiled cleanly (0 errors)';
+          const msg = 'Compiled cleanly (0 errors)';
+          this.lastPlcCompileStatus = { progId: prog.id, text: msg, ok: true };
+          statusSpan.textContent = msg;
           statusSpan.className = 'ff-badge-ok';
+          cb.onStatusText(`${prog.name}: ${msg}`);
           cb.onMutateProject('Update PLC ST code', (proj) => {
             const p = proj.pages.find((x) => x.id === page.id)?.plcPrograms.find((x) => x.id === prog.id);
             if (p) p.sourceText = textarea.value;

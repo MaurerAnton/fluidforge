@@ -1,0 +1,19 @@
+{
+  "name": "@fluidforge/cli",
+  "version": "1.0.0",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "bin": {
+    "fluidforge": "./src/cli.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@fluidforge/core": "*",
+    "@fluidforge/symbols": "*",
+    "@fluidforge/physics": "*",
+    "@fluidforge/formats": "*",
+    "@fluidforge/examples": "*"
+  }
+}

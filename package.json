@@ -1,0 +1,37 @@
+{
+  "name": "fluidforge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Free and open-source multi-domain CAD and real-time simulator for pneumatics, hydraulics, electrics, digital logic, GRAFCET (IEC 60848), and PLC (IEC 61131-3).",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MaurerAnton/fluidforge.git"
+  },
+  "homepage": "https://github.com/MaurerAnton/fluidforge",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test packages/*/test/*.test.ts",
+    "test:core": "node --test packages/core/test/*.test.ts",
+    "test:symbols": "node --test packages/symbols/test/*.test.ts",
+    "test:physics": "node --test packages/physics/test/*.test.ts",
+    "test:formats": "node --test packages/formats/test/*.test.ts",
+    "test:examples": "node --test packages/examples/test/*.test.ts",
+    "test:cli": "node --test packages/cli/test/*.test.ts",
+    "test:ui": "node --test packages/ui/test/*.test.ts",
+    "build:web": "npm --workspace=@fluidforge/ui run build",
+    "dev:web": "npm --workspace=@fluidforge/ui run dev",
+    "cli": "node packages/cli/src/cli.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.8.3"
+  }
+}

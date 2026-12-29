@@ -1,0 +1,44 @@
+{
+  "name": "fluidforge-desktop",
+  "version": "1.0.0",
+  "license": "AGPL-3.0-only",
+  "description": "Cross-platform Electron desktop shell for FluidForge",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist:linux": "electron-builder --linux AppImage deb --publish never",
+    "dist:windows": "electron-builder --win nsis portable --publish never",
+    "dist:macos": "electron-builder --mac dmg zip --publish never"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "org.fluidforge.desktop",
+    "productName": "FluidForge",
+    "copyright": "Copyright (c) FluidForge Contributors — AGPL-3.0-only",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      {
+        "from": "../../packages/ui/dist",
+        "to": "renderer"
+      }
+    ],
+    "linux": {
+      "category": "Science;Education;Engineering",
+      "target": ["AppImage", "deb"]
+    },
+    "win": {
+      "target": ["nsis", "portable"]
+    },
+    "mac": {
+      "category": "public.app-category.education",
+      "target": ["dmg", "zip"]
+    }
+  }
+}

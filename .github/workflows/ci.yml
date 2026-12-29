@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-typecheck:
+    name: Typecheck, Unit & Integration Tests (Node 24)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm install --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - name: CLI Verification & Built-in Example Simulation
+        run: |
+          node packages/cli/src/cli.ts examples
+          node packages/cli/src/cli.ts verify-all
+
+  build-web:
+    name: Build Web Application
+    runs-on: ubuntu-latest
+    needs: test-and-typecheck
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm install --no-audit --no-fund
+      - run: npm run build:web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fluidforge-web-dist
+          path: packages/ui/dist
+          retention-days: 14
+
+  e2e-playwright:
+    name: Playwright E2E & Visual Tests
+    runs-on: ubuntu-latest
+    needs: build-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm install --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: fluidforge-web-dist
+          path: packages/ui/dist
+      - name: Install Playwright & Chromium in CI
+        working-directory: e2e
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install chromium --with-deps
+      - name: Run Playwright E2E Suite
+        working-directory: e2e
+        run: npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report
+          path: e2e/test-results
+          retention-days: 7

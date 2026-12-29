@@ -1,0 +1,24 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@fluidforge/core": ["packages/core/src/index.ts"],
+      "@fluidforge/symbols": ["packages/symbols/src/index.ts"],
+      "@fluidforge/physics": ["packages/physics/src/index.ts"],
+      "@fluidforge/formats": ["packages/formats/src/index.ts"],
+      "@fluidforge/examples": ["packages/examples/src/index.ts"],
+      "@fluidforge/cli": ["packages/cli/src/index.ts"]
+    }
+  },
+  "include": [
+    "packages/*/src/**/*.ts",
+    "packages/*/test/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "**/dist",
+    "apps/desktop",
+    "e2e"
+  ]
+}

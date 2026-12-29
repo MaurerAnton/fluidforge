@@ -45,8 +45,15 @@ function isFluidPortType(type: PortType): boolean {
   return type === 'pneumatic' || type === 'hydraulic';
 }
 
-function isPortCompatibleWithWire(portType: PortType, wireDomain: PortType): boolean {
+function isPortCompatibleWithWire(portType: PortType, wireDomain: PortType, compTypeId?: string): boolean {
   if (portType === wireDomain) return true;
+  if (
+    (compTypeId === COMPONENT_TYPE_IDS.GRAFCET_PLC_8I8Q || compTypeId === COMPONENT_TYPE_IDS.GRAFCET_PLC_16I16Q) &&
+    portType === 'digital' &&
+    wireDomain === 'electric'
+  ) {
+    return true;
+  }
   if (wireDomain === 'signal') {
     return portType === 'electric' || portType === 'digital';
   }
@@ -300,7 +307,7 @@ export function runErcCheck(project: FluidForgeProject): ErcDiagnostic[] {
         continue;
       }
 
-      if (!isPortCompatibleWithWire(fromPort.type, w.domain)) {
+      if (!isPortCompatibleWithWire(fromPort.type, w.domain, fromComp.typeId)) {
         push(
           'ERC_DOMAIN_MISMATCH',
           'error',
@@ -309,7 +316,7 @@ export function runErcCheck(project: FluidForgeProject): ErcDiagnostic[] {
           { wireId: w.id, componentId: fromComp.id, portId: fromPort.id }
         );
       }
-      if (!isPortCompatibleWithWire(toPort.type, w.domain)) {
+      if (!isPortCompatibleWithWire(toPort.type, w.domain, toComp.typeId)) {
         push(
           'ERC_DOMAIN_MISMATCH',
           'error',

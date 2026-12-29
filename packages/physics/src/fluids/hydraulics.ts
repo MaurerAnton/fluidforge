@@ -439,7 +439,10 @@ export class HydraulicSolver {
           case COMPONENT_TYPE_IDS.HYD_PUMP_VARIABLE: {
             const pOutPort = pickPort(c.id, ['1', 'P']);
             const rOut = nodeOf(c.id, pOutPort);
-            const qMax = numParam(c, 'maxFlowLMin', numParam(c, 'flowLMin', 20)) * clogScale;
+            const dispCm3 = numParam(c, 'displacementCm3Rev', 0);
+            const rpm = numParam(c, 'speedRpm', 1450);
+            const calcFlow = dispCm3 > 0 ? (dispCm3 * rpm) / 1000 : 20;
+            const qMax = numParam(c, 'maxFlowLMin', numParam(c, 'flowLMin', calcFlow)) * clogScale;
             const pComp = numParam(c, 'compensatorPressureBar', 100);
             const pCur = getP(rOut);
             // Pressure-compensated swashplate smoothly reduces displacement as p approaches pComp
@@ -465,11 +468,16 @@ export class HydraulicSolver {
           case COMPONENT_TYPE_IDS.HYD_ACCUMULATOR: {
             const r = nodeOf(c.id, '1');
             const v0L = Math.max(0.2, numParam(c, 'volumeL', 2.0));
-            const p0Bar = Math.max(1, numParam(c, 'prechargePressureBar', 30));
-            const pCur = Math.max(p0Bar, getP(r));
-            // Gas bladder compliance adds effective hydraulic capacitance proportional to V0 * (p0/p)^2 * (beta/p)
-            const effCompVolL = v0L * Math.min(20, (betaBar / Math.max(5, pCur)) * 0.15);
-            addVol(r, effCompVolL);
+            const p0Bar = Math.max(1, numParam(c, 'prechargePressureBar', numParam(c, 'prechargeBar', 30)));
+            const pRaw = getP(r);
+            // Below gas precharge pressure the bladder rests against the poppet (no gas compression compliance yet)
+            if (pRaw < p0Bar) {
+              addVol(r, 0.05);
+            } else {
+              // Polytropic gas law compliance: C_gas = V0 * P0 / (gamma * P^2), equiv. oil vol = beta * C_gas
+              const effCompVolL = Math.min(v0L * 8, (betaBar * v0L * p0Bar) / (1.4 * pRaw * pRaw));
+              addVol(r, Math.max(0.05, effCompVolL));
+            }
             break;
           }
           case COMPONENT_TYPE_IDS.HYD_FILTER:
@@ -605,7 +613,7 @@ export class HydraulicSolver {
               const u = vst.spoolContinuous;
               const mag = Math.abs(u);
               if (mag > 0.01) {
-                applyBox(cfg.boxes[u > 0 ? 0 : 2], mag);
+                applyBox(cfg.boxes[u > 0 ? 2 : 0], mag);
               }
             } else {
               applyBox(cfg.boxes[vst.spoolIndex] ?? cfg.boxes[0], 1.0);

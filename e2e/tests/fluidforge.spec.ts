@@ -38,7 +38,7 @@ test.describe('FluidForge Web CAD & Simulator E2E', () => {
     expect(errors).toEqual([]);
   });
 
-  test('loads example circuits, runs live simulation, and records oscilloscope & state diagrams', async ({ page }) => {
+  test('loads example circuits, verifies 0 ERC errors, runs live simulation, and switches all 8 workbench tabs', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
 
@@ -46,12 +46,17 @@ test.describe('FluidForge Web CAD & Simulator E2E', () => {
     await page.getByTestId('btn-examples').click();
     await expect(page.locator('.ff-example-card').first()).toBeVisible();
     const exampleCount = await page.locator('.ff-example-card').count();
-    expect(exampleCount).toBeGreaterThanOrEqual(12);
+    expect(exampleCount).toBe(16);
 
-    // Open electropneumatic latch or first pneumatic example
+    // Open first pneumatic example
     await page.locator('.ff-example-card').first().click();
 
-    // Start simulation and step
+    // Verify ERC Check reports 0 errors and 0 warnings
+    await page.getByTestId('tab-erc').click();
+    await expect(page.locator('.ff-dock-body')).toContainText('Errors: 0');
+    await expect(page.locator('.ff-dock-body')).toContainText('Warnings: 0');
+
+    // Start simulation, verify time advances, hover canvas for virtual probe, then step & stop
     await page.getByTestId('btn-sim-play').click();
     await page.waitForTimeout(700);
     const simTimeText = await page.getByTestId('sim-time').textContent();
@@ -59,26 +64,87 @@ test.describe('FluidForge Web CAD & Simulator E2E', () => {
     const tVal = parseFloat((simTimeText ?? '0').replace(/[^0-9.]/g, ''));
     expect(tVal).toBeGreaterThan(0.05);
 
+    const canvasBox = await page.locator('canvas.ff-canvas').boundingBox();
+    if (canvasBox) {
+      await page.mouse.move(canvasBox.x + canvasBox.width / 2, canvasBox.y + canvasBox.height / 2);
+    }
+
     // Switch bottom dock tabs: Oscilloscope, State Diagram, Displacement-Step, BOM, ERC, Faults, PLC, GRAFCET
     for (const tabId of ['tab-oscilloscope', 'tab-state', 'tab-displacement', 'tab-bom', 'tab-erc', 'tab-faults', 'tab-plc', 'tab-grafcet']) {
       await page.getByTestId(tabId).click();
       await expect(page.locator('.ff-dock-body')).toBeVisible();
     }
 
+    await page.getByTestId('btn-sim-pause').click();
+    await page.getByTestId('btn-sim-step').click();
+    await page.getByTestId('btn-sim-next-state').click();
     await page.getByTestId('btn-sim-stop').click();
     expect(errors).toEqual([]);
   });
 
-  test('supports palette search, dark mode toggle, zoom fit, and undo/redo', async ({ page }) => {
+  test('compiles IEC 61131-3 ST code and edits Ladder Diagram rungs interactively', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.goto('/');
+
+    // Load PLC Structured Text example and compile ST
+    await page.getByTestId('btn-examples').click();
+    await page.locator('.ff-example-card', { hasText: 'Structured Text' }).first().click();
+    await page.getByTestId('tab-plc').click();
+    await expect(page.getByTestId('plc-st-editor')).toBeVisible();
+    await page.getByTestId('btn-plc-compile').click();
+    await expect(page.getByTestId('plc-st-status')).toContainText('Compiled cleanly');
+
+    // Load PLC Ladder Diagram example and add a new rung interactively
+    await page.getByTestId('btn-examples').click();
+    await page.locator('.ff-example-card', { hasText: 'Ladder Diagram' }).first().click();
+    await page.getByTestId('tab-plc').click();
+    await expect(page.getByTestId('btn-ld-add-rung')).toBeVisible();
+    await page.getByTestId('ld-in-var').fill('CONVEYOR_RUN');
+    await page.getByTestId('ld-out-var').fill('CUSTOM_ALARM');
+    await page.getByTestId('btn-ld-add-rung').click();
+    await expect(page.locator('.ff-dock-body')).toContainText('CUSTOM_ALARM');
+    expect(errors).toEqual([]);
+  });
+
+  test('supports CAD component placement, annotations, layers modal, palette search, dark mode, and undo/redo', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
     await page.goto('/');
     await page.getByTestId('palette-search').fill('5/2');
-    await expect(page.locator('.ff-comp-card').first()).toBeVisible();
+    const firstCard = page.locator('.ff-comp-card').first();
+    await expect(firstCard).toBeVisible();
 
+    // Place a 5/2 valve on the schematic canvas and test Undo/Redo
+    await firstCard.click();
+    const box = await page.locator('canvas.ff-canvas').boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.click(box!.x + 180, box!.y + 150);
+    await page.getByTestId('btn-rotate').click();
+    await page.getByTestId('btn-mirror').click();
+    await page.getByTestId('btn-undo').click();
+    await page.getByTestId('btn-redo').click();
+
+    // Insert rectangle & dimension annotations
+    await page.getByTestId('select-annotate').selectOption('rect');
+    await page.getByTestId('select-annotate').selectOption('dimension');
+
+    // Open Layers modal and toggle Fluid Power layer visibility
+    await page.getByTestId('btn-layers').click();
+    await expect(page.getByTestId('modal-layers')).toBeVisible();
+    await page.getByTestId('layer-vis-layer-fluid').click();
+    await page.getByTestId('layer-vis-layer-fluid').click();
+    await page.locator('[data-testid="modal-layers"] button', { hasText: 'Close' }).click();
+
+    // Toggle Dark/Light theme and Zoom Fit
     await page.getByTestId('btn-theme').click();
     await expect(page.locator('body')).toHaveAttribute('data-theme', 'dark');
     await page.getByTestId('btn-theme').click();
     await expect(page.locator('body')).toHaveAttribute('data-theme', 'light');
-
     await page.getByTestId('btn-zoom-fit').click();
+
+    expect(errors).toEqual([]);
   });
 });

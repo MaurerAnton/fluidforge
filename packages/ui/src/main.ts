@@ -90,6 +90,7 @@ class FluidForgeApp {
   private activeDomainFilter: Domain | 'all' = 'all';
   private paletteQuery = '';
   private selectedComponentId: string | null = null;
+  private selectedWireId: string | null = null;
 
   private canvasController!: SchematicCanvasController;
   private dockController!: WorkbenchDockController;
@@ -206,11 +207,24 @@ class FluidForgeApp {
     const panBtn = this.makeButton('Pan', () => this.setTool('pan'), 'btn-tool-pan');
     const rotBtn = this.makeButton('Rotate 90°', () => this.rotateSelected(), 'btn-rotate');
     const mirBtn = this.makeButton('Mirror H', () => this.mirrorSelected(), 'btn-mirror');
-    const txtBtn = this.makeButton('+ Text', () => this.addTextAnnotation(), 'btn-add-text');
+    const alignLBtn = this.makeButton('Align L', () => this.canvasController.alignSelected('left'), 'btn-align-left');
+    const alignTBtn = this.makeButton('Align T', () => this.canvasController.alignSelected('top'), 'btn-align-top');
+    const annotSel = el('select', { class: 'ff-select', 'data-testid': 'select-annotate', title: 'Add graphical annotation' }, [
+      el('option', { value: '' }, ['+ Annot...']),
+      el('option', { value: 'text' }, ['Text Note']),
+      el('option', { value: 'rect' }, ['Rectangle Box']),
+      el('option', { value: 'circle' }, ['Circle Marker']),
+      el('option', { value: 'dimension' }, ['Dimension Callout']),
+    ]);
+    annotSel.addEventListener('change', () => {
+      const kind = annotSel.value;
+      annotSel.value = '';
+      if (kind) this.addAnnotation(kind as 'text' | 'rect' | 'circle' | 'dimension');
+    });
     this.toolBtns.set('select', selBtn);
     this.toolBtns.set('wire', wireBtn);
     this.toolBtns.set('pan', panBtn);
-    toolGrp.append(undoBtn, redoBtn, selBtn, wireBtn, panBtn, rotBtn, mirBtn, txtBtn);
+    toolGrp.append(undoBtn, redoBtn, selBtn, wireBtn, panBtn, rotBtn, mirBtn, alignLBtn, alignTBtn, annotSel);
     topbar.append(toolGrp);
 
     // Simulation transport group
@@ -230,6 +244,7 @@ class FluidForgeApp {
       this.makeButton('Fit', () => { this.canvasController.zoomFit(); this.updateZoomHud(); }, 'btn-zoom-fit'),
       this.makeButton('Grid', () => { this.showGrid = !this.showGrid; this.canvasController.render(); }, 'btn-grid'),
       this.makeButton('Values', () => { this.showValues = !this.showValues; this.canvasController.render(); }, 'btn-values'),
+      this.makeButton('Layers', () => this.openLayersModal(), 'btn-layers'),
       this.makeButton('Theme', () => this.toggleTheme(), 'btn-theme')
     );
     topbar.append(viewGrp);
@@ -363,7 +378,11 @@ class FluidForgeApp {
       getShowValues: () => this.showValues,
       onSelectComponent: (id) => {
         this.selectedComponentId = id;
+        if (id) this.selectedWireId = null;
         this.refreshInspector();
+      },
+      onSelectWire: (wireId) => {
+        this.selectedWireId = wireId;
       },
       onMutateProject: (label, fn) => this.mutateProject(label, fn),
       onSimManualInput: (compId, active) => {
@@ -643,6 +662,34 @@ class FluidForgeApp {
     }
   }
 
+  private deleteSelection(): void {
+    const pageId = this.getActivePage().id;
+    const compIds = this.canvasController.getSelectedComponentIds();
+    if (compIds.length > 0) {
+      const idSet = new Set(compIds);
+      this.mutateProject(`Delete ${compIds.length} component(s)`, (proj) => {
+        const p = proj.pages.find((x) => x.id === pageId);
+        if (!p) return;
+        p.components = p.components.filter((c) => !idSet.has(c.id));
+        p.wires = p.wires.filter((w) => !idSet.has(w.from.componentId) && !idSet.has(w.to.componentId));
+      });
+      this.selectedComponentId = null;
+      this.canvasController.setSelectedComponentId(null);
+      return;
+    }
+    if (this.selectedWireId) {
+      const wid = this.selectedWireId;
+      this.mutateProject('Delete wire', (proj) => {
+        const p = proj.pages.find((x) => x.id === pageId);
+        if (!p) return;
+        p.wires = p.wires.filter((w) => w.id !== wid);
+      });
+      this.selectedWireId = null;
+      this.canvasController.setSelectedWireId(null);
+      this.setStatus('Deleted selected wire.');
+    }
+  }
+
   private deleteComponent(compId: string): void {
     const pageId = this.getActivePage().id;
     this.mutateProject('Delete component', (proj) => {
@@ -675,23 +722,115 @@ class FluidForgeApp {
     });
   }
 
-  private addTextAnnotation(): void {
-    const label = window.prompt('Enter schematic annotation text:', 'Note');
-    if (!label || !label.trim()) return;
+  private addAnnotation(kind: 'text' | 'rect' | 'circle' | 'dimension'): void {
     const pageId = this.getActivePage().id;
-    this.mutateProject('Add text annotation', (proj) => {
-      const p = proj.pages.find((x) => x.id === pageId);
-      if (!p) return;
-      p.annotations.push({
-        id: `txt_${Date.now()}`,
-        kind: 'text',
-        layerId: 'layer-default',
-        x: 20,
-        y: 18 + p.annotations.length * 6,
-        text: label.trim(),
-        fontSize: 4,
+    const offset = this.getActivePage().annotations.length * 8;
+    if (kind === 'text') {
+      const label = window.prompt('Enter schematic annotation text:', 'Note');
+      if (!label || !label.trim()) return;
+      this.mutateProject('Add text annotation', (proj) => {
+        const p = proj.pages.find((x) => x.id === pageId);
+        if (!p) return;
+        p.annotations.push({
+          id: `txt_${Date.now()}`,
+          kind: 'text',
+          layerId: 'layer-annotation',
+          x: 22,
+          y: 18 + offset,
+          text: label.trim(),
+          fontSize: 4,
+        });
       });
+    } else if (kind === 'rect') {
+      this.mutateProject('Add rectangle annotation', (proj) => {
+        const p = proj.pages.find((x) => x.id === pageId);
+        if (!p) return;
+        p.annotations.push({
+          id: `rect_${Date.now()}`,
+          kind: 'rect',
+          layerId: 'layer-annotation',
+          x: 24 + offset,
+          y: 22,
+          width: 45,
+          height: 25,
+          stroke: '#475569',
+          strokeWidth: 0.5,
+        });
+      });
+    } else if (kind === 'circle') {
+      this.mutateProject('Add circle annotation', (proj) => {
+        const p = proj.pages.find((x) => x.id === pageId);
+        if (!p) return;
+        p.annotations.push({
+          id: `circ_${Date.now()}`,
+          kind: 'circle',
+          layerId: 'layer-annotation',
+          x: 40 + offset,
+          y: 35,
+          r: 10,
+          stroke: '#2563eb',
+          strokeWidth: 0.5,
+        });
+      });
+    } else if (kind === 'dimension') {
+      this.mutateProject('Add dimension callout', (proj) => {
+        const p = proj.pages.find((x) => x.id === pageId);
+        if (!p) return;
+        p.annotations.push({
+          id: `dim_${Date.now()}`,
+          kind: 'dimension',
+          layerId: 'layer-annotation',
+          x: 25,
+          y: 28 + offset,
+          x2: 85,
+          y2: 28 + offset,
+          text: '60 mm',
+          fontSize: 3.2,
+          stroke: '#334155',
+        });
+      });
+    }
+    this.setStatus(`Added ${kind} annotation.`);
+  }
+
+  private openLayersModal(): void {
+    const page = this.getActivePage();
+    const backdrop = el('div', { class: 'ff-modal-backdrop' });
+    const modal = el('div', { class: 'ff-modal', style: 'max-width:440px;', 'data-testid': 'modal-layers' });
+    const closeBtn = this.makeButton('Close', () => backdrop.remove());
+    modal.append(el('div', { class: 'ff-modal-header' }, ['Drawing Layers (Visibility & Lock)', closeBtn]));
+
+    const body = el('div', { class: 'ff-modal-body' });
+    const table = el('table', { class: 'ff-table' });
+    table.append(el('thead', {}, [el('tr', {}, [el('th', {}, ['Layer']), el('th', {}, ['Visible']), el('th', {}, ['Locked'])])]));
+    const tbody = el('tbody');
+    for (const layer of page.layers) {
+      const visChk = el('input', { type: 'checkbox', 'data-testid': `layer-vis-${layer.id}` });
+      visChk.checked = layer.visible;
+      visChk.addEventListener('change', () => {
+        this.mutateProject(`Toggle layer ${layer.name} visibility`, (proj) => {
+          const l = proj.pages.find((x) => x.id === page.id)?.layers.find((x) => x.id === layer.id);
+          if (l) l.visible = visChk.checked;
+        });
+      });
+      const lockChk = el('input', { type: 'checkbox', 'data-testid': `layer-lock-${layer.id}` });
+      lockChk.checked = layer.locked;
+      lockChk.addEventListener('change', () => {
+        this.mutateProject(`Toggle layer ${layer.name} lock`, (proj) => {
+          const l = proj.pages.find((x) => x.id === page.id)?.layers.find((x) => x.id === layer.id);
+          if (l) l.locked = lockChk.checked;
+        });
+      });
+      tbody.append(el('tr', {}, [el('td', {}, [layer.name]), el('td', {}, [visChk]), el('td', {}, [lockChk])]));
+    }
+    table.append(tbody);
+    body.append(table);
+    modal.append(body);
+    backdrop.append(modal);
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) backdrop.remove();
     });
+    document.body.append(backdrop);
   }
 
   private doUndo(): void {
@@ -855,9 +994,9 @@ class FluidForgeApp {
         e.preventDefault();
         this.doRedo();
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (this.selectedComponentId && !this.simRunning) {
+        if (!this.simRunning) {
           e.preventDefault();
-          this.deleteComponent(this.selectedComponentId);
+          this.deleteSelection();
         }
       } else if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey) {
         this.rotateSelected();
@@ -908,7 +1047,7 @@ class FluidForgeApp {
           this.doRedo();
           break;
         case 'delete':
-          if (this.selectedComponentId) this.deleteComponent(this.selectedComponentId);
+          this.deleteSelection();
           break;
         case 'sim-play':
           this.startSimulation();

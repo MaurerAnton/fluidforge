@@ -642,15 +642,32 @@ class ExpressionParser {
       return this.parseUnary();
     }
 
-    // Function-style edge detectors: RE(expr), FE(expr), P_TRIG(expr), N_TRIG(expr)
-    if (tok.kind === 'IDENT' && this.peek(1).kind === 'LPAREN') {
+    // Function-style OR FluidSIM prefix-style edge detectors: RE(expr), RE expr, FE(expr), FE expr, P_TRIG(expr), N_TRIG(expr)
+    if (tok.kind === 'IDENT') {
       const upper = tok.text.toUpperCase();
       if (upper === 'RE' || upper === 'P_TRIG' || upper === 'FE' || upper === 'N_TRIG') {
-        this.advance();
-        this.advance(); // consume '('
-        const operand = this.parseOr();
-        this.expect('RPAREN', "Expected ')' to close edge detector");
-        return { kind: 'unary', op: upper === 'RE' || upper === 'P_TRIG' ? 'RE' : 'FE', operand };
+        const op: 'RE' | 'FE' = upper === 'RE' || upper === 'P_TRIG' ? 'RE' : 'FE';
+        if (this.peek(1).kind === 'LPAREN') {
+          this.advance();
+          this.advance(); // consume '('
+          const operand = this.parseOr();
+          this.expect('RPAREN', "Expected ')' to close edge detector");
+          return { kind: 'unary', op, operand };
+        }
+        const nextKind = this.peek(1).kind;
+        if (
+          nextKind === 'IDENT' ||
+          nextKind === 'NOT' ||
+          nextKind === 'BANG' ||
+          nextKind === 'TILDE' ||
+          nextKind === 'SLASH' ||
+          nextKind === 'DURATION' ||
+          nextKind === 'NUMBER'
+        ) {
+          this.advance();
+          const operand = this.parseUnary();
+          return { kind: 'unary', op, operand };
+        }
       }
     }
 
@@ -768,6 +785,26 @@ function resolveStepTimeS(stepNum: string, ctx: GrafcetEvalContext): number {
 }
 
 function resolveIdentifierValue(name: string, ctx: GrafcetEvalContext): GrafcetValue {
+  // Qualified partial-GRAFCET step timer e.g. G1_Auto.X8.t
+  const qualTimeMatch = /^([A-Za-z0-9_]+)\.[xX](\d+)\.t$/i.exec(name);
+  if (qualTimeMatch) {
+    const qualKey = `${qualTimeMatch[1]!}.X${qualTimeMatch[2]!}`;
+    const active = ctx.stepActive?.(qualKey) ?? resolveStepActive(qualTimeMatch[2]!, ctx);
+    if (active) {
+      return ctx.stepTimeS?.(qualKey) ?? resolveStepTimeS(qualTimeMatch[2]!, ctx);
+    }
+    return 0;
+  }
+
+  // Qualified partial-GRAFCET step state e.g. G1_Auto.X8
+  const qualStepMatch = /^([A-Za-z0-9_]+)\.[xX](\d+)$/i.exec(name);
+  if (qualStepMatch) {
+    const qualKey = `${qualStepMatch[1]!}.X${qualStepMatch[2]!}`;
+    const direct = ctx.stepActive?.(qualKey);
+    if (direct !== undefined) return direct;
+    return resolveStepActive(qualStepMatch[2]!, ctx);
+  }
+
   const timeMatch = STEP_TIME_RE.exec(name);
   if (timeMatch) {
     const stepNum = timeMatch[1]!;

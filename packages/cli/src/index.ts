@@ -2,6 +2,7 @@
 // Programmatic headless CLI runner for FluidForge (simulation, ERC, BOM, vector export, and .circ conversion).
 
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import type { FluidForgeProject, SimulationSnapshot } from '../../core/src/types.ts';
 import {
@@ -53,6 +54,114 @@ function getFlag(args: string[], name: string): string | undefined {
   return args[idx + 1];
 }
 
+export interface CoSimHttpServer {
+  server: http.Server;
+  engine: SimulationEngine;
+  listen: (port?: number, host?: string) => Promise<{ host: string; port: number }>;
+  close: () => Promise<void>;
+}
+
+/**
+ * Starts a local HTTP + JSON-RPC 2.0 co-simulation server wrapping SimulationEngine & ExternalIoBridge.
+ * Endpoints:
+ *   GET  /health  -> { ok: true }
+ *   GET  /state   -> { timeS, stepCount, grafcet, plc, outputs }
+ *   POST /rpc     -> JSON-RPC 2.0 (listNodes, readVariables, writeVariables, step, reset)
+ */
+export function createCoSimHttpServer(project: FluidForgeProject): CoSimHttpServer {
+  const engine = new SimulationEngine(project);
+  engine.step(0.002);
+
+  const server = http.createServer((req, res) => {
+    const url = req.url ?? '/';
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+
+    if (req.method === 'GET' && url === '/health') {
+      res.writeHead(200);
+      res.end(JSON.stringify({ ok: true, project: project.name }));
+      return;
+    }
+
+    if (req.method === 'GET' && url === '/state') {
+      const snap = engine.getSnapshot();
+      res.writeHead(200);
+      res.end(
+        JSON.stringify({
+          timeS: snap.timeS,
+          stepCount: snap.stepCount,
+          grafcet: snap.grafcet,
+          plc: snap.plc,
+          outputs: engine.getExternalBridge().readAllOutputs(),
+        })
+      );
+      return;
+    }
+
+    if (req.method === 'POST' && url === '/rpc') {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        const raw = Buffer.concat(chunks).toString('utf-8');
+        try {
+          const msg = JSON.parse(raw) as { jsonrpc?: string; id?: string | number; method?: string; params?: Record<string, unknown> };
+          if (msg.method === 'step') {
+            const durationS = typeof msg.params?.durationS === 'number' ? msg.params.durationS : 0.02;
+            const snap = engine.runFor(Math.max(0.001, Math.min(10, durationS)));
+            res.writeHead(200);
+            res.end(
+              JSON.stringify({
+                jsonrpc: '2.0',
+                id: msg.id,
+                result: {
+                  timeS: snap.timeS,
+                  stepCount: snap.stepCount,
+                  outputs: engine.getExternalBridge().readAllOutputs(),
+                },
+              })
+            );
+            return;
+          }
+          if (msg.method === 'reset') {
+            engine.reset();
+            engine.step(0.002);
+            res.writeHead(200);
+            res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { reset: true, timeS: engine.getSnapshot().timeS } }));
+            return;
+          }
+          const rpcResp = engine.getExternalBridge().handleJsonRpc(raw);
+          res.writeHead(200);
+          res.end(JSON.stringify(rpcResp));
+        } catch {
+          res.writeHead(400);
+          res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32700, message: 'Parse error' } }));
+        }
+      });
+      return;
+    }
+
+    res.writeHead(404);
+    res.end(JSON.stringify({ error: 'Not found' }));
+  });
+
+  return {
+    server,
+    engine,
+    listen: (port = 8765, host = '127.0.0.1') =>
+      new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(port, host, () => {
+          const addr = server.address();
+          const boundPort = typeof addr === 'object' && addr ? addr.port : port;
+          resolve({ host, port: boundPort });
+        });
+      }),
+    close: () =>
+      new Promise((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+      }),
+  };
+}
+
 export async function runCli(argv: string[]): Promise<CliResult> {
   const [cmd, ...rest] = argv;
 
@@ -67,6 +176,7 @@ export async function runCli(argv: string[]): Promise<CliResult> {
       '  fluidforge simulate <file | --example id> [--duration 2] [--actuate id1,id2] [--csv out.csv]',
       '  fluidforge bom <file | --example id> [--format csv|md|html|json] [--out file]',
       '  fluidforge export <file | --example id> --format svg|pdf|dxf|circ|fsprj|ffprj --out <path>',
+      '  fluidforge serve-io <file | --example id> [--port 8765] [--host 127.0.0.1]  Start JSON-RPC 2.0 co-sim server',
       '',
     ].join('\n');
     return { exitCode: 0, stdout: help, stderr: '' };
@@ -209,6 +319,24 @@ export async function runCli(argv: string[]): Promise<CliResult> {
         throw new Error(`Unsupported export format: ${format}`);
       }
       return { exitCode: 0, stdout: `Exported ${format.toUpperCase()} to ${outPath}\n`, stderr: '' };
+    }
+
+    if (cmd === 'serve-io') {
+      const proj = await resolveProject();
+      const port = Number(getFlag(rest, '--port') ?? '8765');
+      const host = getFlag(rest, '--host') ?? '127.0.0.1';
+      const srv = createCoSimHttpServer(proj);
+      const bound = await srv.listen(port, host);
+      process.stdout.write(`FluidForge Co-Simulation JSON-RPC Server listening at http://${bound.host}:${bound.port} (POST /rpc, GET /state, GET /health)\n`);
+      await new Promise<void>((resolve) => {
+        process.once('SIGINT', () => {
+          void srv.close().then(resolve);
+        });
+        process.once('SIGTERM', () => {
+          void srv.close().then(resolve);
+        });
+      });
+      return { exitCode: 0, stdout: 'Server stopped.\n', stderr: '' };
     }
 
     return { exitCode: 1, stdout: '', stderr: `Unknown command: ${cmd}. Run with --help.\n` };

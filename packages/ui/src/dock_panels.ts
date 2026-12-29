@@ -7,6 +7,7 @@ import type {
   ErcDiagnostic,
   FaultType,
   FluidForgeProject,
+  LadderElement,
   SimulationSnapshot,
 } from '../../core/src/types.ts';
 import {
@@ -76,6 +77,9 @@ export class WorkbenchDockController {
   private stateCanvas: HTMLCanvasElement | null = null;
   private dispCanvas: HTMLCanvasElement | null = null;
   private reportSubTab: 'bom' | 'terminals' | 'cables' | 'xrefs' = 'bom';
+  private selectedPlcIndex = 0;
+  private lastFaultManager: FaultManager | null = null;
+  private lastDark = false;
 
   constructor(bodyEl: HTMLElement) {
     this.bodyEl = bodyEl;
@@ -118,6 +122,8 @@ export class WorkbenchDockController {
     this.oscCanvas = null;
     this.stateCanvas = null;
     this.dispCanvas = null;
+    this.lastFaultManager = faultManager;
+    this.lastDark = dark;
 
     switch (this.activeTab) {
       case 'oscilloscope': {
@@ -280,7 +286,7 @@ export class WorkbenchDockController {
     const programs = page.plcPrograms;
     const bar = el('div', { style: 'display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;' });
 
-    const addStBtn = el('button', { class: 'ff-btn' }, ['+ New ST Program']);
+    const addStBtn = el('button', { class: 'ff-btn', 'data-testid': 'btn-plc-new-st' }, ['+ New ST Program']);
     addStBtn.addEventListener('click', () => {
       cb.onMutateProject('Add ST PLC Program', (proj) => {
         const p = proj.pages.find((x) => x.id === page.id);
@@ -297,9 +303,53 @@ export class WorkbenchDockController {
             { plcVar: 'Solenoid1', direction: 'Q', label: 'Q0' },
           ],
         });
+        this.selectedPlcIndex = p.plcPrograms.length - 1;
       });
     });
-    bar.append(addStBtn);
+
+    const addLdBtn = el('button', { class: 'ff-btn', 'data-testid': 'btn-plc-new-ld' }, ['+ New LD Program']);
+    addLdBtn.addEventListener('click', () => {
+      cb.onMutateProject('Add LD PLC Program', (proj) => {
+        const p = proj.pages.find((x) => x.id === page.id);
+        if (!p) return;
+        p.plcPrograms.push({
+          id: `plc_ld_${Date.now()}`,
+          name: `Ladder_${p.plcPrograms.length + 1}`,
+          language: 'LD',
+          enabled: true,
+          ladderRungs: [
+            {
+              id: 'rung-1',
+              comment: 'Direct contact to output coil',
+              branches: [[{ id: 'c1', kind: 'NO', variable: 'START_PB' }]],
+              outputs: [{ id: 'q1', kind: 'COIL', variable: 'OUT_Q0' }],
+            },
+          ],
+          ioMapping: [
+            { plcVar: 'START_PB', direction: 'I', label: '-SF1' },
+            { plcVar: 'OUT_Q0', direction: 'Q', label: '-Y1' },
+          ],
+        });
+        this.selectedPlcIndex = p.plcPrograms.length - 1;
+      });
+    });
+
+    bar.append(addStBtn, addLdBtn);
+    if (programs.length > 1) {
+      const progSel = el('select', { class: 'ff-select', 'data-testid': 'select-plc-program' });
+      programs.forEach((pr, idx) => {
+        const opt = el('option', { value: String(idx) }, [`${pr.name} (${pr.language})`]);
+        if (idx === Math.min(this.selectedPlcIndex, programs.length - 1)) opt.selected = true;
+        progSel.append(opt);
+      });
+      progSel.addEventListener('change', () => {
+        this.selectedPlcIndex = Number(progSel.value);
+        if (this.lastFaultManager) {
+          this.renderFull(project, page, snapshot, this.lastFaultManager, this.lastDark, cb);
+        }
+      });
+      bar.append(progSel);
+    }
     if (snapshot?.plc) {
       bar.append(
         el('span', { style: 'font-family:var(--font-mono);font-size:11px;color:var(--text-muted);' }, [
@@ -312,19 +362,20 @@ export class WorkbenchDockController {
     if (programs.length === 0) {
       this.bodyEl.append(
         el('div', { style: 'color:var(--text-muted);font-size:12px;' }, [
-          'No IEC 61131-3 PLC programs on this page. Click "+ New ST Program" or load the PLC Structured Text / Ladder examples.',
+          'No IEC 61131-3 PLC programs on this page. Click "+ New ST Program", "+ New LD Program", or load the PLC Structured Text / Ladder examples.',
         ])
       );
       return;
     }
 
-    const prog = programs[0]!;
+    const progIdx = Math.max(0, Math.min(this.selectedPlcIndex, programs.length - 1));
+    const prog = programs[progIdx]!;
     if (prog.language === 'ST') {
-      const statusSpan = el('span', { style: 'font-size:11px;' }, ['Ready']);
-      const textarea = el('textarea', { class: 'ff-code-editor' });
+      const statusSpan = el('span', { style: 'font-size:11px;', 'data-testid': 'plc-st-status' }, ['Ready']);
+      const textarea = el('textarea', { class: 'ff-code-editor', 'data-testid': 'plc-st-editor' });
       textarea.value = prog.sourceText ?? '';
 
-      const validateBtn = el('button', { class: 'ff-btn primary' }, ['Compile & Apply ST']);
+      const validateBtn = el('button', { class: 'ff-btn primary', 'data-testid': 'btn-plc-compile' }, ['Compile & Apply ST']);
       validateBtn.addEventListener('click', () => {
         const eng = new StructuredTextEngine();
         const compiled = eng.compile(textarea.value);
@@ -350,22 +401,139 @@ export class WorkbenchDockController {
         textarea
       );
     } else {
-      // Ladder Diagram visual rung viewer
-      this.bodyEl.append(el('div', { style: 'font-weight:600;margin-bottom:6px;' }, [`${prog.name} (IEC 61131-3 Ladder Diagram — ${prog.ladderRungs?.length ?? 0} rungs)`]));
+      // Interactive Ladder Diagram visual rung editor with live energization indicators
+      this.bodyEl.append(
+        el('div', { style: 'font-weight:600;margin-bottom:6px;' }, [
+          `${prog.name} (IEC 61131-3 Ladder Diagram — ${prog.ladderRungs?.length ?? 0} rungs)`,
+        ])
+      );
+
+      const addForm = el('div', {
+        style: 'display:flex;gap:4px;align-items:center;margin-bottom:6px;flex-wrap:wrap;',
+      });
+      const inKindSel = el('select', { class: 'ff-select', 'data-testid': 'ld-in-kind' }, [
+        el('option', { value: 'NO' }, ['NO [ ]']),
+        el('option', { value: 'NC' }, ['NC [/]']),
+        el('option', { value: 'P_TRIG' }, ['P_TRIG [P]']),
+        el('option', { value: 'N_TRIG' }, ['N_TRIG [N]']),
+      ]);
+      const inVarInp = el('input', {
+        class: 'ff-input',
+        style: 'width:110px;',
+        placeholder: 'Input var',
+        value: 'START_PB',
+        'data-testid': 'ld-in-var',
+      });
+      const outKindSel = el('select', { class: 'ff-select', 'data-testid': 'ld-out-kind' }, [
+        el('option', { value: 'COIL' }, ['COIL ( )']),
+        el('option', { value: 'SET_COIL' }, ['SET (S)']),
+        el('option', { value: 'RESET_COIL' }, ['RESET (R)']),
+        el('option', { value: 'TON' }, ['TON Timer']),
+        el('option', { value: 'TOF' }, ['TOF Timer']),
+        el('option', { value: 'CTU' }, ['CTU Counter']),
+      ]);
+      const outVarInp = el('input', {
+        class: 'ff-input',
+        style: 'width:110px;',
+        placeholder: 'Output var',
+        value: 'AUX_COIL',
+        'data-testid': 'ld-out-var',
+      });
+      const presetInp = el('input', {
+        class: 'ff-input',
+        type: 'number',
+        style: 'width:76px;',
+        placeholder: 'Preset',
+        value: '1000',
+        title: 'Timer preset (ms) or Counter PV',
+      });
+      const addRungBtn = el('button', { class: 'ff-btn primary', 'data-testid': 'btn-ld-add-rung' }, ['+ Add Rung']);
+      addRungBtn.addEventListener('click', () => {
+        const inVar = inVarInp.value.trim() || 'START_PB';
+        const outVar = outVarInp.value.trim() || 'AUX_COIL';
+        const outKind = outKindSel.value as LadderElement['kind'];
+        const presetVal = Number(presetInp.value) || 1000;
+        cb.onMutateProject('Add Ladder rung', (proj) => {
+          const targetProg = proj.pages.find((x) => x.id === page.id)?.plcPrograms.find((x) => x.id === prog.id);
+          if (!targetProg) return;
+          if (!targetProg.ladderRungs) targetProg.ladderRungs = [];
+          const idx = targetProg.ladderRungs.length + 1;
+          const outEl: LadderElement = { id: `r${idx}-out`, kind: outKind, variable: outVar };
+          if (outKind === 'TON' || outKind === 'TOF') outEl.presetMs = presetVal;
+          if (outKind === 'CTU') outEl.presetCount = Math.max(1, Math.round(presetVal));
+          targetProg.ladderRungs.push({
+            id: `rung-${idx}`,
+            comment: `${inKindSel.value} ${inVar} -> ${outKind} ${outVar}`,
+            branches: [[{ id: `r${idx}-c1`, kind: inKindSel.value as LadderElement['kind'], variable: inVar }]],
+            outputs: [outEl],
+          });
+        });
+        cb.onStatusText(`Added Ladder rung: ${inVar} -> ${outVar}`);
+      });
+      addForm.append(inKindSel, inVarInp, el('span', {}, ['→']), outKindSel, outVarInp, presetInp, addRungBtn);
+      this.bodyEl.append(addForm);
+
+      const liveVars = snapshot?.plc?.variables ?? {};
       const table = el('table', { class: 'ff-table' });
-      table.append(el('thead', {}, [el('tr', {}, [el('th', {}, ['Rung']), el('th', {}, ['Conditions (Branches)']), el('th', {}, ['Outputs']), el('th', {}, ['Comment'])])]));
+      table.append(
+        el('thead', {}, [
+          el('tr', {}, [
+            el('th', {}, ['Rung']),
+            el('th', {}, ['Power Rail / Contacts']),
+            el('th', {}, ['Outputs']),
+            el('th', {}, ['Comment']),
+            el('th', {}, ['']),
+          ]),
+        ])
+      );
       const tbody = el('tbody');
       for (const r of prog.ladderRungs ?? []) {
-        const condTxt = r.branches
-          .map((br) => br.map((e) => (e.kind === 'NC' ? `[/ ${e.variable}]` : `[${e.kind} ${e.variable}]`)).join(' — '))
-          .join('  OR  ');
-        const outTxt = r.outputs.map((o) => `(${o.kind} ${o.variable}${o.presetMs ? ` ${o.presetMs}ms` : ''}${o.presetCount ? ` PV=${o.presetCount}` : ''})`).join(', ');
+        const condCell = el('td', { style: 'font-family:var(--font-mono);font-size:11px;' });
+        r.branches.forEach((br, bi) => {
+          if (bi > 0) condCell.append(el('span', { style: 'color:var(--text-muted);margin:0 4px;' }, ['OR']));
+          for (const e of br) {
+            const val = Boolean(liveVars[e.variable]);
+            const hot = e.kind === 'NC' ? !val : val;
+            condCell.append(
+              el(
+                'span',
+                {
+                  style: `display:inline-block;padding:1px 4px;margin-right:3px;border-radius:3px;border:1px solid ${hot && snapshot ? '#16a34a' : 'var(--border)'};color:${hot && snapshot ? '#16a34a' : 'inherit'};`,
+                },
+                [e.kind === 'NC' ? `[/ ${e.variable}]` : `[${e.kind} ${e.variable}]`]
+              )
+            );
+          }
+        });
+        const outCell = el('td', { style: 'font-family:var(--font-mono);font-size:11px;' });
+        for (const o of r.outputs) {
+          const hot = Boolean(liveVars[o.variable]);
+          outCell.append(
+            el(
+              'span',
+              {
+                style: `display:inline-block;padding:1px 4px;margin-right:3px;border-radius:3px;border:1px solid ${hot && snapshot ? '#16a34a' : 'var(--border)'};color:${hot && snapshot ? '#16a34a' : 'inherit'};`,
+              },
+              [`(${o.kind} ${o.variable}${o.presetMs ? ` ${o.presetMs}ms` : ''}${o.presetCount ? ` PV=${o.presetCount}` : ''})`]
+            )
+          );
+        }
+        const delBtn = el('button', { class: 'ff-btn danger', style: 'padding:1px 6px;font-size:10px;' }, ['×']);
+        delBtn.addEventListener('click', () => {
+          cb.onMutateProject(`Delete rung ${r.id}`, (proj) => {
+            const targetProg = proj.pages.find((x) => x.id === page.id)?.plcPrograms.find((x) => x.id === prog.id);
+            if (targetProg?.ladderRungs) {
+              targetProg.ladderRungs = targetProg.ladderRungs.filter((x) => x.id !== r.id);
+            }
+          });
+        });
         tbody.append(
           el('tr', {}, [
             el('td', { style: 'font-family:var(--font-mono)' }, [r.id]),
-            el('td', { style: 'font-family:var(--font-mono)' }, [condTxt]),
-            el('td', { style: 'font-family:var(--font-mono)' }, [outTxt]),
+            condCell,
+            outCell,
             el('td', {}, [r.comment ?? '']),
+            el('td', {}, [delBtn]),
           ])
         );
       }

@@ -582,14 +582,20 @@ export class ElectricalSolver {
       return v !== undefined && Number.isFinite(v) ? v : 0;
     };
 
-    // 2. Solve nonlinear MNA iteratively (handles diodes, LEDs, Zener diodes cleanly)
+    // 2. Solve nonlinear MNA iteratively (handles diodes, LEDs, Zener diodes, and dependent analog sources cleanly)
     const hasNonLinear = elecComponents.some(
       (c) =>
         c.typeId === COMPONENT_TYPE_IDS.ELEC_DIODE ||
         c.typeId === COMPONENT_TYPE_IDS.ELEC_ZENER_DIODE ||
         c.typeId === COMPONENT_TYPE_IDS.ELEC_LED
     );
-    const maxIters = hasNonLinear ? 12 : 1;
+    const hasDependentSources = elecComponents.some(
+      (c) =>
+        c.typeId === COMPONENT_TYPE_IDS.ELEC_PID_CONTROLLER ||
+        c.typeId === COMPONENT_TYPE_IDS.ELEC_COMPARATOR ||
+        c.typeId === COMPONENT_TYPE_IDS.ELEC_SIGNAL_CONVERTER
+    );
+    const maxIters = hasNonLinear ? 12 : hasDependentSources ? 4 : 1;
     let voltages = new Float64Array(numNodes + 1); // voltages[0] = 0V ground
 
     const branchCurrents = new Map<string, number>();
@@ -783,10 +789,21 @@ export class ElectricalSolver {
             const ports = this.resolveComponentPorts(comp);
             const { closed } = this.isSwitchClosed(comp, inputs);
             if (ports.length >= 3) {
-              // 3-wire PNP proximity switch: catalog ('1'=24V, '2'=OUT, '3'=0V) or IEC ('1'=24V, '3'=0V, '4'=OUT)
+              // 3-wire PNP proximity switch: catalog ('1'=+24V, '2'=0V, '3'=OUT) or IEC 4-pin ('1'=+24V, '3'=0V, '4'=OUT)
               const pPlus = ports.includes('1') ? '1' : (ports.includes('24V') ? '24V' : ports[0]!);
-              const pOut = ports.includes('4') ? '4' : ports.includes('out') ? 'out' : ports.includes('2') ? '2' : ports[ports.length - 1]!;
-              const pGnd = ports.includes('3') ? '3' : (ports.includes('0V') ? '0V' : ports[1]!);
+              const pOut = ports.includes('4')
+                ? '4'
+                : ports.includes('out')
+                  ? 'out'
+                  : ports.includes('OUT')
+                    ? 'OUT'
+                    : ports.includes('3')
+                      ? '3'
+                      : ports[ports.length - 1]!;
+              const pGnd =
+                pOut === '3'
+                  ? (ports.includes('2') ? '2' : (ports.includes('0V') ? '0V' : ports[1]!))
+                  : (ports.includes('3') ? '3' : (ports.includes('0V') ? '0V' : ports[1]!));
               stampConductance(nodeOf(comp.id, pPlus), nodeOf(comp.id, pGnd), 1 / 2400);
               stampConductance(nodeOf(comp.id, pPlus), nodeOf(comp.id, pOut), closed ? 1 / 2.0 : 1 / R_SWITCH_OFF);
               if (!closed) {
@@ -1315,8 +1332,9 @@ export class ElectricalSolver {
           } else if (comp.typeId === COMPONENT_TYPE_IDS.ELEC_RELAY_LATCH) {
             const ports = this.resolveComponentPorts(comp);
             let resetHigh = false;
-            if (ports.includes('R1') && ports.includes('R2')) {
-              resetHigh = Math.abs(voltages[nodeOf(comp.id, 'R1')]! - voltages[nodeOf(comp.id, 'R2')]!) >= vMin;
+            const rNeg = ports.includes('R2') ? 'R2' : ports.includes('A2') ? 'A2' : '';
+            if (ports.includes('R1') && rNeg) {
+              resetHigh = Math.abs(safeV(voltages, nodeOf(comp.id, 'R1')) - safeV(voltages, nodeOf(comp.id, rNeg))) >= vMin;
             }
             if (resetHigh) mem.latched = false;
             else if (coilPowered) mem.latched = true;

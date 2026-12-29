@@ -342,7 +342,7 @@ function buildPlcStAutomation(): FluidForgeProject {
     description: 'Clamp cylinder -A1 (32 mm bore, 100 mm stroke)',
   });
   addComponent(ctx, 'cmp-drClamp', COMPONENT_TYPE_IDS.MECH_DISTANCE_RULE, '-DR1', 395, 138, {
-    params: { maxDistanceMm: 100, unit: 'mm', label1: 'CLAMP_RET_MK', x11: 0, x21: 6, label2: 'CLAMP_EXT_MK', x12: 94, x22: 100 },
+    params: { maxDistanceMm: 100, unit: 'mm', label1: 'CLAMP_RET_MK', x11: 0, x12: 6, label2: 'CLAMP_EXT_MK', x21: 94, x22: 100 },
     links: { cylinderId: 'cmp-cylClamp' },
   });
 
@@ -367,7 +367,7 @@ function buildPlcStAutomation(): FluidForgeProject {
     description: 'Forming press cylinder -A2 (40 mm bore, 160 mm stroke)',
   });
   addComponent(ctx, 'cmp-drPress', COMPONENT_TYPE_IDS.MECH_DISTANCE_RULE, '-DR2', 395, 244, {
-    params: { maxDistanceMm: 160, unit: 'mm', label1: 'PRESS_RET_MK', x11: 0, x21: 8, label2: 'PRESS_EXT_MK', x12: 152, x22: 160 },
+    params: { maxDistanceMm: 160, unit: 'mm', label1: 'PRESS_RET_MK', x11: 0, x12: 8, label2: 'PRESS_EXT_MK', x21: 152, x22: 160 },
     links: { cylinderId: 'cmp-cylPress' },
   });
 
@@ -581,12 +581,24 @@ function buildPlcLadderConveyor(): FluidForgeProject {
     params: { language: 'LD', scanPeriodMs: 10 },
     description: 'IEC 61131-3 Ladder Diagram PLC processor',
   });
-  addComponent(ctx, 'cmp-y1', COMPONENT_TYPE_IDS.ELEC_SOLENOID, '-Y1', 310, 290, {
+  addComponent(ctx, 'cmp-q-y1', COMPONENT_TYPE_IDS.PLC_IO_BRIDGE, '-XQ1', 310, 225, {
+    params: { plcVariable: 'SOLENOID_Y1', direction: 'Q' },
+  });
+  addComponent(ctx, 'cmp-q-m1', COMPONENT_TYPE_IDS.PLC_IO_BRIDGE, '-XQ2', 420, 225, {
+    params: { plcVariable: 'MOTOR_RUN', direction: 'Q' },
+  });
+  addComponent(ctx, 'cmp-q-h1', COMPONENT_TYPE_IDS.PLC_IO_BRIDGE, '-XQ3', 660, 225, {
+    params: { plcVariable: 'RUN_LAMP', direction: 'Q' },
+  });
+  addComponent(ctx, 'cmp-q-h2', COMPONENT_TYPE_IDS.PLC_IO_BRIDGE, '-XQ4', 725, 225, {
+    params: { plcVariable: 'BATCH_LAMP', direction: 'Q' },
+  });
+  addComponent(ctx, 'cmp-y1', COMPONENT_TYPE_IDS.ELEC_SOLENOID, '-Y1', 310, 295, {
     params: { nominalVoltageV: 24, coilResistanceOhm: 120 },
     links: { targetValveId: 'cmp-v52', targetLabel: '-Y1' },
     description: 'Diverter valve solenoid coil',
   });
-  addComponent(ctx, 'cmp-motor', COMPONENT_TYPE_IDS.ELEC_DC_MOTOR, '-M1', 420, 290, {
+  addComponent(ctx, 'cmp-motor', COMPONENT_TYPE_IDS.ELEC_DC_MOTOR, '-M1', 420, 295, {
     params: { nominalVoltageV: 24, armatureResistanceOhm: 4.0, ktNmPerA: 0.07, keVPerRadS: 0.07, inertiaKgM2: 0.0005 },
     description: '24 V DC conveyor belt drive motor',
   });
@@ -594,7 +606,7 @@ function buildPlcLadderConveyor(): FluidForgeProject {
     params: { nominalVoltageV: 24, powerW: 1.5, color: 'green' },
     description: 'Conveyor running indicator lamp',
   });
-  addComponent(ctx, 'cmp-hl-batch', COMPONENT_TYPE_IDS.ELEC_LAMP, '-H2', 660, 350, {
+  addComponent(ctx, 'cmp-hl-batch', COMPONENT_TYPE_IDS.ELEC_LAMP, '-H2', 725, 295, {
     params: { nominalVoltageV: 24, powerW: 1.5, color: 'yellow' },
     description: 'Batch complete lamp',
   });
@@ -609,27 +621,31 @@ function buildPlcLadderConveyor(): FluidForgeProject {
   addWire(ctx, 'electric', ['cmp-24v', 'L+'], ['cmp-sb-stop', '1'], { label: 'L+24V', wireColor: '#dc2626' });
   addWire(ctx, 'electric', ['cmp-sb-stop', '2'], ['cmp-sb-start', '1'], { label: 'StopBus', wireColor: '#111827' });
   addWire(ctx, 'electric', ['cmp-sb-start', '2'], ['cmp-plc-ld', 'EN'], { label: 'StartCmd', wireColor: '#111827' });
-  addWire(ctx, 'signal', ['cmp-plc-ld', 'OUT'], ['cmp-y1', 'A1'], { label: 'PLC_Q_Y1', lineStyle: 'signal' });
+  addWire(ctx, 'signal', ['cmp-plc-ld', 'OUT'], ['cmp-q-y1', 'VAR'], { label: 'PLC_Q_Y1', lineStyle: 'signal' });
+  addWire(ctx, 'signal', ['cmp-plc-ld', 'OUT'], ['cmp-q-m1', 'VAR'], { label: 'PLC_Q_M1', lineStyle: 'signal' });
+  addWire(ctx, 'signal', ['cmp-plc-ld', 'OUT'], ['cmp-q-h1', 'VAR'], { label: 'PLC_Q_Run', lineStyle: 'signal' });
+  addWire(ctx, 'signal', ['cmp-plc-ld', 'OUT'], ['cmp-q-h2', 'VAR'], { label: 'PLC_Q_Batch', lineStyle: 'signal' });
+  addWire(ctx, 'electric', ['cmp-q-y1', 'IO'], ['cmp-y1', 'A1'], { label: 'Q_Y1', wireColor: '#16a34a' });
   addWire(ctx, 'electric', ['cmp-y1', 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
-  addWire(ctx, 'signal', ['cmp-plc-ld', 'OUT'], ['cmp-motor', '+'], { label: 'PLC_Q_M1', lineStyle: 'signal' });
+  addWire(ctx, 'electric', ['cmp-q-m1', 'IO'], ['cmp-motor', '+'], { label: 'Q_M1', wireColor: '#16a34a' });
   addWire(ctx, 'electric', ['cmp-motor', '-'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
-  addWire(ctx, 'signal', ['cmp-plc-ld', 'OUT'], ['cmp-hl-run', '1'], { label: 'PLC_Q_Run', lineStyle: 'signal' });
+  addWire(ctx, 'electric', ['cmp-q-h1', 'IO'], ['cmp-hl-run', '1'], { label: 'Q_Run', wireColor: '#16a34a' });
   addWire(ctx, 'electric', ['cmp-hl-run', '2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
-  addWire(ctx, 'signal', ['cmp-plc-ld', 'OUT'], ['cmp-hl-batch', '1'], { label: 'PLC_Q_Batch', lineStyle: 'signal' });
+  addWire(ctx, 'electric', ['cmp-q-h2', 'IO'], ['cmp-hl-batch', '1'], { label: 'Q_Batch', wireColor: '#f59e0b' });
   addWire(ctx, 'electric', ['cmp-hl-batch', '2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
 
   // Real IEC 61131-3 Ladder Rungs
   const ladderRungs: LadderRung[] = [
     {
       id: 'rung-1-seal-in',
-      comment: 'Rung 1: Seal-in relay rung (START OR CONVEYOR_RUN) AND NOT STOP -> CONVEYOR_RUN',
+      comment: 'Rung 1: Seal-in relay rung (START OR CONVEYOR_RUN) AND STOP_PB(NC fail-safe) -> CONVEYOR_RUN',
       branches: [
         [
-          { id: 'r1-stop', kind: 'NC', variable: 'STOP_PB' },
+          { id: 'r1-stop', kind: 'NO', variable: 'STOP_PB' },
           { id: 'r1-start', kind: 'NO', variable: 'START_PB' },
         ],
         [
-          { id: 'r1-stop-2', kind: 'NC', variable: 'STOP_PB' },
+          { id: 'r1-stop-2', kind: 'NO', variable: 'STOP_PB' },
           { id: 'r1-seal', kind: 'NO', variable: 'CONVEYOR_RUN' },
         ],
       ],
@@ -867,20 +883,19 @@ function buildHydProportionalVel(): FluidForgeProject {
   });
 
   // Closed-loop electrical & proportional solenoid control
-  addComponent(ctx, 'cmp-24v', COMPONENT_TYPE_IDS.ELEC_POT_24V, '-X24', 50, 340, { params: { voltageV: 24 } });
   addComponent(ctx, 'cmp-0v', COMPONENT_TYPE_IDS.ELEC_POT_0V, '-X0', 760, 340, { params: { voltageV: 0 } });
   addComponent(ctx, 'cmp-sp', COMPONENT_TYPE_IDS.ELEC_DC_SOURCE, '-G1', 140, 345, {
     params: { voltageV: 6.0 },
-    description: 'Velocity command setpoint source (6.0 V)',
+    description: 'Position/velocity command setpoint source (6.0 V = 180 mm)',
   });
   addComponent(ctx, 'cmp-pid', COMPONENT_TYPE_IDS.ELEC_PID_CONTROLLER, '-TC1', 290, 345, {
-    params: { setPoint: 80, kp: 1.8, ki: 0.4, kd: 0.03, outMin: 0, outMax: 10 },
-    description: 'PID velocity controller',
+    params: { setPoint: 80, kp: 2.0, ki: 0.6, kd: 0.03, outMin: -10, outMax: 10 },
+    description: 'PID closed-loop hydraulic controller',
   });
   addComponent(ctx, 'cmp-pt', COMPONENT_TYPE_IDS.ELEC_POS_TRANSMITTER, '-PT1', 445, 265, {
     params: { strokeMm: 300, outputVoltageMaxV: 10 },
     links: { cylinderId: 'cmp-cyl' },
-    description: 'Linear position transmitter for velocity feedback',
+    description: 'Linear position transmitter for closed-loop feedback',
   });
   addComponent(ctx, 'cmp-sol', COMPONENT_TYPE_IDS.ELEC_SOLENOID_PROP, '-Y1', 445, 365, {
     params: { nominalVoltageV: 24, coilResistanceOhm: 48, maxCurrentA: 1.5 },
@@ -902,9 +917,9 @@ function buildHydProportionalVel(): FluidForgeProject {
   addWire(ctx, 'hydraulic', ['cmp-fcc', '2'], ['cmp-vprop', '1'], { label: 'P-Regulated', lengthM: 0.35, innerDiameterMm: 10 });
   addWire(ctx, 'hydraulic', ['cmp-vprop', '3'], ['cmp-filter', '1'], { label: 'T-Return', lengthM: 0.4, innerDiameterMm: 10 });
   addWire(ctx, 'hydraulic', ['cmp-filter', '2'], ['cmp-tank', '1'], { label: 'FilteredReturn', lengthM: 0.35, innerDiameterMm: 10 });
-  addWire(ctx, 'hydraulic', ['cmp-vprop', '2'], ['cmp-cyl', '4'], { label: 'LineA', lengthM: 0.4, innerDiameterMm: 10 });
-  addWire(ctx, 'hydraulic', ['cmp-vprop', '2'], ['cmp-pg-load', '1'], { label: 'LoadGauge', lengthM: 0.3, innerDiameterMm: 6 });
-  addWire(ctx, 'hydraulic', ['cmp-vprop', '4'], ['cmp-cyl', '2'], { label: 'LineB', lengthM: 0.4, innerDiameterMm: 10 });
+  addWire(ctx, 'hydraulic', ['cmp-vprop', '4'], ['cmp-cyl', '4'], { label: 'LineA', lengthM: 0.4, innerDiameterMm: 10 });
+  addWire(ctx, 'hydraulic', ['cmp-vprop', '4'], ['cmp-pg-load', '1'], { label: 'LoadGauge', lengthM: 0.3, innerDiameterMm: 6 });
+  addWire(ctx, 'hydraulic', ['cmp-vprop', '2'], ['cmp-cyl', '2'], { label: 'LineB', lengthM: 0.4, innerDiameterMm: 10 });
 
   // Electrical & signal closed-loop wires
   addWire(ctx, 'signal', ['cmp-sp', '+'], ['cmp-pid', 'SP'], { label: 'VelSP', lineStyle: 'signal' });
@@ -914,7 +929,6 @@ function buildHydProportionalVel(): FluidForgeProject {
   addWire(ctx, 'electric', ['cmp-sp', '-'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
   addWire(ctx, 'electric', ['cmp-pt', 'GND'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
   addWire(ctx, 'electric', ['cmp-sol', 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
-  addWire(ctx, 'electric', ['cmp-24v', 'L+'], ['cmp-sol', 'A1'], { label: 'L+24V_Aux', wireColor: '#dc2626' });
 
   return ctx.project;
 }

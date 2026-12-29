@@ -105,12 +105,12 @@ function parseSymbolGraphics(section: XmlNode | undefined): Map<string, ParsedSy
     for (const layer of findChildren(sym, 'symbol-layer')) {
       const layerId = layer.attrs.ident ?? 'default';
       if (layer.attrs.visible === 'false' || layer.attrs.visible === 'False') continue;
-      const refX = numAttr(layer, 'ref-x', -width / 2);
-      const refY = numAttr(layer, 'ref-y', -height / 2);
+      const refX = numAttr(layer, 'ref-x', 0);
+      const refY = numAttr(layer, 'ref-y', 0);
       const sx = numAttr(layer, 'scale-x', 1);
       const sy = numAttr(layer, 'scale-y', 1);
-      const tx = (x: number): number => (x - refX) * sx;
-      const ty = (y: number): number => (y - refY) * sy;
+      const tx = (x: number): number => width / 2 + (x + refX) * sx;
+      const ty = (y: number): number => height / 2 + (y + refY) * sy;
 
       for (const item of layer.children) {
         if (item.tag === 'line') {
@@ -220,11 +220,11 @@ function resolveFluidSimObjectRef(objectRef: string, rawParams: Record<string, s
 
   const ref = objectRef.toLowerCase();
   if (ref.includes('pneu.directionalvalve.fivepins')) {
-    const posCount = Number(rawParams.numPos ?? rawParams.positions ?? 2);
+    const posCount = Number(rawParams.posNoMax ?? rawParams.numPos ?? rawParams.positions ?? 2);
     return posCount >= 3 ? COMPONENT_TYPE_IDS.PNEU_VALVE_5_3 : COMPONENT_TYPE_IDS.PNEU_VALVE_5_2;
   }
   if (ref.includes('pneu.directionalvalve.fourpins')) {
-    const posCount = Number(rawParams.numPos ?? rawParams.positions ?? 2);
+    const posCount = Number(rawParams.posNoMax ?? rawParams.numPos ?? rawParams.positions ?? 2);
     return posCount >= 3 ? COMPONENT_TYPE_IDS.PNEU_VALVE_4_3 : COMPONENT_TYPE_IDS.PNEU_VALVE_4_2;
   }
   if (ref.includes('pneu.directionalvalve.threepins')) return COMPONENT_TYPE_IDS.PNEU_VALVE_3_2;
@@ -358,6 +358,8 @@ function mapPortId(typeId: string, fsConIdentRaw: string, specPorts: readonly Po
   // Common FluidSIM letter-to-ISO port aliases (A,B,C,D,E -> 1,2,3,4,5 or A1,A2)
   const upper = fsConIdent.toUpperCase();
   if (typeId.startsWith('pneu.valve_') || typeId.startsWith('hyd.valve_')) {
+    const cNum = /^C(\d+)$/.exec(upper);
+    if (cNum && specPorts.some((p) => p.id === cNum[1])) return cNum[1]!;
     const letterMap: Record<string, string> = { A: '1', B: '2', C: '3', D: '4', E: '5', P: '1', T: '3', Y: '12', Z: '14' };
     const mapped = letterMap[upper];
     if (mapped && specPorts.some((p) => p.id === mapped)) return mapped;
@@ -372,10 +374,13 @@ function mapPortId(typeId: string, fsConIdentRaw: string, specPorts: readonly Po
     if (upper === 'C' || upper === '3') return specPorts[2]?.id ?? specPorts[0]?.id ?? fsConIdent;
   }
   if (typeId.startsWith('grafcet.')) {
+    if (upper.includes('_A')) {
+      return specPorts.find((p) => p.id.toLowerCase().includes('act'))?.id ?? 'ACT';
+    }
     if (upper.includes('IN')) return specPorts.find((p) => p.id.toLowerCase().includes('in'))?.id ?? specPorts[0]?.id ?? fsConIdent;
     if (upper.includes('OUT')) return specPorts.find((p) => p.id.toLowerCase().includes('out'))?.id ?? specPorts[1]?.id ?? fsConIdent;
-    if (upper.includes('_A') || upper.includes('S2') || upper.includes('S3')) {
-      return specPorts.find((p) => p.id.toLowerCase().includes('act') || p.id.toLowerCase().includes('left') || p.id.toLowerCase().includes('in'))?.id ?? specPorts[0]?.id ?? fsConIdent;
+    if (upper.includes('S1') || upper.includes('S2') || upper.includes('S3') || upper.includes('S4')) {
+      return specPorts.find((p) => p.id.toLowerCase().includes('link') || p.id.toLowerCase().includes('act'))?.id ?? specPorts[0]?.id ?? fsConIdent;
     }
   }
   // Fallback by index for single letter A..P
@@ -427,8 +432,10 @@ function importSingleCircRoot(
   let maxRawX = 0;
   let maxRawY = 0;
   for (const { node } of rawComponents) {
-    maxRawX = Math.max(maxRawX, numAttr(node, 'x1', 0) + numAttr(node, 'width', 0));
-    maxRawY = Math.max(maxRawY, numAttr(node, 'y1', 0) + numAttr(node, 'height', 0));
+    const sx = Math.max(0.1, Math.abs(numAttr(node, 'scale-x', 1)));
+    const sy = Math.max(0.1, Math.abs(numAttr(node, 'scale-y', 1)));
+    maxRawX = Math.max(maxRawX, numAttr(node, 'x1', 0) + numAttr(node, 'width', 0) * sx);
+    maxRawY = Math.max(maxRawY, numAttr(node, 'y1', 0) + numAttr(node, 'height', 0) * sy);
   }
 
   const targetW = Math.max(297, rawWidth * unitFactor);
@@ -513,20 +520,32 @@ function importSingleCircRoot(
     }
 
     const spec = getComponentSpec(typeId);
-    const x = numAttr(node, 'x1', 0) * scale;
-    const y = numAttr(node, 'y1', 0) * scale;
-    const rawW = numAttr(node, 'width', spec ? spec.defaultWidth / scale : 24);
-    const rawH = numAttr(node, 'height', spec ? spec.defaultHeight / scale : 24);
+    const baseX = numAttr(node, 'x1', 0);
+    const baseY = numAttr(node, 'y1', 0);
+    const baseW = numAttr(node, 'width', spec ? spec.defaultWidth / scale : 24);
+    const baseH = numAttr(node, 'height', spec ? spec.defaultHeight / scale : 24);
+    const sx = Math.max(0.1, Math.abs(numAttr(node, 'scale-x', 1)));
+    const sy = Math.max(0.1, Math.abs(numAttr(node, 'scale-y', 1)));
+    const rawW = baseW * sx;
+    const rawH = baseH * sy;
+    // FluidSIM scales components around their center (x1 + baseW/2, y1 + baseH/2)
+    const actualRawX = baseX + (baseW - rawW) / 2;
+    const actualRawY = baseY + (baseH - rawH) / 2;
+    const x = actualRawX * scale;
+    const y = actualRawY * scale;
     const width = Math.max(4, rawW * scale);
     const height = Math.max(4, rawH * scale);
 
-    // Parse links from <connector><link-props .../>
+    // Parse links from <connector><link-props ...><target value="..." comp-ref="..."/></link-props>
     const links: Record<string, string> = {};
     for (const conNode of findChildren(node, 'connector')) {
       const lp = findChild(conNode, 'link-props');
       if (lp) {
-        if (lp.attrs.target) links.targetLabel = lp.attrs.target;
-        if (lp.attrs['comp-ref']) links.targetComponentId = lp.attrs['comp-ref'];
+        const tgt = findChild(lp, 'target');
+        const targetVal = lp.attrs.target || tgt?.attrs.value;
+        const compRef = lp.attrs['comp-ref'] || tgt?.attrs['comp-ref'];
+        if (targetVal) links.targetLabel = targetVal;
+        if (compRef) links.targetComponentId = compRef;
       }
     }
 
@@ -547,6 +566,18 @@ function importSingleCircRoot(
     if (typeof params.vMin === 'number') params.vMin = params.vMin;
     if (typeof params.onDelayTime === 'number') params.onDelayS = params.onDelayTime / 1000;
     if (typeof params.offDelayTime === 'number') params.offDelayS = params.offDelayTime / 1000;
+
+    // GRAFCET FluidSIM flags & step number normalization
+    if (typeId === COMPONENT_TYPE_IDS.GRAFCET_STEP) {
+      const flagsStr = String(params.flags ?? '').toLowerCase();
+      if (/\binitial\b/.test(flagsStr)) params.isInitial = true;
+      if (params.name !== undefined && !Number.isNaN(Number(params.name))) {
+        params.stepNumber = Number(params.name);
+      }
+    }
+    if (typeId === COMPONENT_TYPE_IDS.GRAFCET_ACTION && params.actionCode === '// action statement') {
+      params.actionCode = '';
+    }
 
     // Cylinder configuration mapping
     let cylinderConfig: CylinderConfig | undefined = spec?.defaultCylinderConfig ? structuredClone(spec.defaultCylinderConfig) : undefined;
@@ -570,6 +601,22 @@ function importSingleCircRoot(
           rightSolenoid: true,
         });
         valveConfig.boxes = buildValveBoxes(valveConfig.ways, 3, 'closed');
+      }
+      // Map FluidSIM left/right solenoid connector labels (Y1/Y2) and spring flags onto valveConfig
+      if (params.springL === true) valveConfig.leftActuation.springReturn = true;
+      if (params.springR === true) valveConfig.rightActuation.springReturn = true;
+      for (const conNode of findChildren(node, 'connector')) {
+        const cid = (conNode.attrs.ident ?? '').toUpperCase();
+        const lp = findChild(conNode, 'link-props');
+        const tgt = lp ? findChild(lp, 'target') : undefined;
+        const target = (lp?.attrs.target || tgt?.attrs.value || '').trim();
+        if (target && (cid === 'Y1' || cid === 'AEML' || conNode.attrs['con-ref']?.startsWith('AEML'))) {
+          valveConfig.leftActuation.electric = 'solenoid';
+          valveConfig.leftActuation.solenoidLabel = target;
+        } else if (target && (cid === 'Y2' || cid === 'AEMR' || conNode.attrs['con-ref']?.startsWith('AEMR'))) {
+          valveConfig.rightActuation.electric = 'solenoid';
+          valveConfig.rightActuation.solenoidLabel = target;
+        }
       }
     }
 
@@ -646,10 +693,26 @@ function importSingleCircRoot(
     }
   }
 
-  // Import <connect> wires
+  // Import <connect> wires (recursively across groups/macros too)
   if (objSec) {
     let wireIdx = 1;
-    for (const con of findChildren(objSec, 'connect')) {
+    const rawConnects: XmlNode[] = [];
+    const collectConnects = (parent: XmlNode): void => {
+      for (const ch of parent.children) {
+        if (ch.tag === 'connect') rawConnects.push(ch);
+        else if (ch.tag === 'group' || ch.tag === 'macro') collectConnects(ch);
+      }
+    };
+    collectConnects(objSec);
+
+    const existingPairs = new Set<string>();
+    const pairKey = (aId: string, aPort: string, bId: string, bPort: string): string => {
+      const s1 = `${aId}:${aPort}`;
+      const s2 = `${bId}:${bPort}`;
+      return s1 < s2 ? `${s1}|${s2}` : `${s2}|${s1}`;
+    };
+
+    for (const con of rawConnects) {
       const c1 = con.attrs.con1 ?? '';
       const c2 = con.attrs.con2 ?? '';
       const dot1 = c1.indexOf('.');
@@ -672,8 +735,9 @@ function importSingleCircRoot(
       const port1Id = mapPortId(comp1.typeId, port1Raw, ports1);
       const port2Id = mapPortId(comp2.typeId, port2Raw, ports2);
       const p1Spec = ports1.find((p) => p.id === port1Id);
-      const domain: PortType = p1Spec?.type ?? 'signal';
+      const domain: PortType = p1Spec?.type ?? (comp1.typeId.startsWith('grafcet.') ? 'grafcet' : 'signal');
 
+      existingPairs.add(pairKey(comp1Id, port1Id, comp2Id, port2Id));
       const wire: WireConnection = {
         id: con.attrs.ident || `w_imp_${wireIdx++}`,
         domain,
@@ -690,6 +754,90 @@ function importSingleCircRoot(
                 : 'signal',
       };
       page.wires.push(wire);
+    }
+
+    // Synthesize implicit zero-length port-to-port abutment wires (FluidSIM connects directly touching connectors without <connect>)
+    interface WorldPin {
+      compId: string;
+      portId: string;
+      domain: PortType;
+      wx: number;
+      wy: number;
+    }
+    const worldPins: WorldPin[] = [];
+    for (const { node } of rawComponents) {
+      const compId = node.attrs.ident;
+      if (!compId) continue;
+      const comp = idToComp.get(compId);
+      if (!comp) continue;
+      const symRef = node.attrs['symbol-ref'];
+      const parsedSym = symRef ? symbols.get(symRef) : undefined;
+      if (!parsedSym || parsedSym.connectors.size === 0) continue;
+
+      const baseX = numAttr(node, 'x1', 0);
+      const baseY = numAttr(node, 'y1', 0);
+      const baseW = numAttr(node, 'width', parsedSym.width);
+      const baseH = numAttr(node, 'height', parsedSym.height);
+      const sx = numAttr(node, 'scale-x', 1);
+      const sy = numAttr(node, 'scale-y', 1);
+      const rotDeg = ((numAttr(node, 'rotate', 0) % 360) + 360) % 360;
+      const rad = (rotDeg * Math.PI) / 180;
+      const cosR = Math.cos(rad);
+      const sinR = Math.sin(rad);
+      const cx = baseX + baseW / 2;
+      const cy = baseY + baseH / 2;
+
+      const spec = getComponentSpec(comp.typeId);
+      const specPorts = comp.customSymbol?.ports ?? spec?.ports ?? [];
+
+      const conNodes = findChildren(node, 'connector');
+      const entries: Array<{ ident: string; conRef: string }> =
+        conNodes.length > 0
+          ? conNodes.map((cn) => ({ ident: cn.attrs.ident ?? '', conRef: cn.attrs['con-ref'] ?? '' }))
+          : Array.from(parsedSym.connectors.keys()).map((k) => ({ ident: k, conRef: k }));
+
+      for (const entry of entries) {
+        const symCon = parsedSym.connectors.get(entry.conRef) ?? parsedSym.connectors.get(entry.ident);
+        if (!symCon) continue;
+        const lx = (symCon.x - parsedSym.width / 2) * sx;
+        const ly = (symCon.y - parsedSym.height / 2) * sy;
+        const wx = cx + lx * cosR - ly * sinR;
+        const wy = cy + lx * sinR + ly * cosR;
+        const mappedPort = mapPortId(comp.typeId, symCon.designation || entry.ident || symCon.id, specPorts);
+        const pSpec = specPorts.find((p) => p.id === mappedPort);
+        const domain: PortType = pSpec?.type ?? symCon.type;
+        worldPins.push({ compId, portId: mappedPort, domain, wx, wy });
+      }
+    }
+
+    const ABUT_TOL = 2.0;
+    for (let i = 0; i < worldPins.length; i++) {
+      const a = worldPins[i]!;
+      for (let j = i + 1; j < worldPins.length; j++) {
+        const b = worldPins[j]!;
+        if (a.compId === b.compId) continue;
+        if (a.domain !== b.domain) continue;
+        if (Math.abs(a.wx - b.wx) > ABUT_TOL || Math.abs(a.wy - b.wy) > ABUT_TOL) continue;
+        if (Math.hypot(a.wx - b.wx, a.wy - b.wy) > ABUT_TOL) continue;
+        const pk = pairKey(a.compId, a.portId, b.compId, b.portId);
+        if (existingPairs.has(pk)) continue;
+        existingPairs.add(pk);
+        page.wires.push({
+          id: `w_abut_${wireIdx++}`,
+          domain: a.domain,
+          from: { componentId: a.compId, portId: a.portId },
+          to: { componentId: b.compId, portId: b.portId },
+          waypoints: [],
+          lineStyle:
+            a.domain === 'pneumatic' || a.domain === 'hydraulic'
+              ? 'working'
+              : a.domain === 'electric'
+                ? 'electric'
+                : a.domain === 'grafcet'
+                  ? 'grafcet'
+                  : 'signal',
+        });
+      }
     }
 
     // Import text-box, state-diag, and parts-list annotations

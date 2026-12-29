@@ -118,7 +118,7 @@ export function createDefaultSimulationSettings(overrides?: Partial<SimulationSe
 
 export function createDefaultGrafcetSettings(overrides?: Partial<GrafcetSettings>): GrafcetSettings {
   return {
-    mode: overrides?.mode ?? 'edit',
+    mode: overrides?.mode ?? 'control',
     pauseOnMonitorFailure: overrides?.pauseOnMonitorFailure ?? true,
   };
 }

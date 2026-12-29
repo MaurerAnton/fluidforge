@@ -114,6 +114,18 @@ function isActionPort(portId: string): boolean {
   return p.includes('act') || p.includes('_a') || p === 'link' || p === 'right' || p === 'left' || p === '3' || p.includes('s2') || p.includes('s3');
 }
 
+function normalizeSubName(name: string): string {
+  return name.trim().replace(/^G(?=\d)/i, '');
+}
+
+function formatAllocationExpr(variable: string, allocation: string): string {
+  const cleanAlloc = allocation.trim();
+  if (!cleanAlloc || cleanAlloc.startsWith('//')) return '';
+  if (cleanAlloc.includes(':=')) return cleanAlloc;
+  if (variable) return `${variable} := ${cleanAlloc}`;
+  return cleanAlloc;
+}
+
 export class GrafcetEngine {
   private readonly page: CircuitPage;
   private readonly settings: GrafcetSettings;
@@ -156,7 +168,7 @@ export class GrafcetEngine {
     const subBoxes = this.page.components
       .filter((c) => c.typeId === COMPONENT_TYPE_IDS.GRAFCET_SUBGRAFCET)
       .map((c) => ({
-        name: strParam(c, 'name', c.designation),
+        name: normalizeSubName(strParam(c, 'name', strParam(c, 'subName', c.designation))),
         x1: c.x,
         y1: c.y,
         x2: c.x + c.width,
@@ -164,7 +176,7 @@ export class GrafcetEngine {
       }));
 
     const inferSubGrafcet = (comp: ComponentInstance): string => {
-      const explicit = strParam(comp, 'subGrafcet', strParam(comp, 'partialGrafcet', '')).trim();
+      const explicit = normalizeSubName(strParam(comp, 'subGrafcet', strParam(comp, 'partialGrafcet', '')));
       if (explicit) return explicit;
       const cx = comp.x + comp.width / 2;
       const cy = comp.y + comp.height / 2;
@@ -179,8 +191,9 @@ export class GrafcetEngine {
     // 1. Parse steps
     for (const c of this.page.components) {
       if (c.typeId !== COMPONENT_TYPE_IDS.GRAFCET_STEP) continue;
-      const isInitFlag = boolParam(c, 'isInitial', boolParam(c, 'initial', false));
-      const rawType = strParam(c, 'stepType', isInitFlag ? 'initial' : 'normal').toLowerCase();
+      const flagsStr = strParam(c, 'flags', '').toLowerCase();
+      const isInitFlag = boolParam(c, 'isInitial', boolParam(c, 'initial', false)) || /\binitial\b/.test(flagsStr);
+      const rawType = strParam(c, 'stepType', isInitFlag ? 'initial' : /\benclosing\b/.test(flagsStr) ? 'enclosing' : /\bmacro\b/.test(flagsStr) ? 'macro' : 'normal').toLowerCase();
       const stepType: ParsedStep['stepType'] =
         rawType === 'initial' || rawType === 'init' || rawType === '1' || isInitFlag
           ? 'initial'
@@ -190,18 +203,23 @@ export class GrafcetEngine {
               ? 'macro'
               : 'normal';
       const stepNum = c.params.stepNumber !== undefined ? String(c.params.stepNumber) : '';
-      const name = strParam(c, 'name', strParam(c, 'stepName', stepNum || c.designation)).trim() || c.id;
+      const rawName = strParam(c, 'name', strParam(c, 'stepName', '')).trim();
+      const name = rawName || stepNum || c.designation || c.id;
       const step: ParsedStep = {
         componentId: c.id,
         name,
         stepType,
         subGrafcet: inferSubGrafcet(c),
-        enclosedSubGrafcet: strParam(c, 'enclosedSubGrafcet', '').trim(),
+        enclosedSubGrafcet: normalizeSubName(strParam(c, 'enclosedSubGrafcet', '')),
         x: c.x,
         y: c.y,
       };
       this.steps.set(c.id, step);
       this.stepsByName.set(name, step);
+      if (step.subGrafcet) {
+        this.stepsByName.set(`${step.subGrafcet}.${name}`, step);
+        this.stepsByName.set(`G${step.subGrafcet}.${name}`, step);
+      }
       if (c.designation && !this.stepsByName.has(c.designation)) {
         this.stepsByName.set(c.designation, step);
       }
@@ -311,6 +329,11 @@ export class GrafcetEngine {
         ? 'transition_action'
         : normalizeActionType(act.params.actionType);
 
+      const rawActionCode = strParam(act, 'actionCode', '').trim();
+      const rawAlloc = strParam(act, 'allocation', '').trim();
+      const effectiveAlloc = rawAlloc || (rawActionCode && !rawActionCode.startsWith('//') ? rawActionCode : '');
+      const varName = strParam(act, 'var', strParam(act, 'variable', '')).trim();
+
       this.actions.push({
         componentId: act.id,
         attachedStepId: ownerStepId,
@@ -318,10 +341,10 @@ export class GrafcetEngine {
         actionType,
         qualifier,
         qualifierTimeS: numParam(act, 'qualifierTimeS', numParam(act, 'delayS', 0)),
-        variable: strParam(act, 'var', strParam(act, 'variable', '')).trim(),
+        variable: varName,
         condition: strParam(act, 'condition', '').trim(),
-        allocation: strParam(act, 'allocation', strParam(act, 'actionCode', '')).trim(),
-        targetSubGrafcet: strParam(act, 'sub-grafcet', strParam(act, 'subGrafcet', '')).trim(),
+        allocation: effectiveAlloc,
+        targetSubGrafcet: normalizeSubName(strParam(act, 'sub-grafcet', strParam(act, 'subGrafcet', ''))),
         forcingSteps: strParam(act, 'steps', strParam(act, 'forcingSteps', '')).trim(),
         monitoringCondition: strParam(act, 'monitoringCondition', '').trim(),
         toleranceTimeS: numParam(act, 'toleranceTime', numParam(act, 'toleranceTimeS', 0)),
@@ -398,22 +421,30 @@ export class GrafcetEngine {
     }
   }
 
+  private resolveStepByKey(stepKey: string): ParsedStep | undefined {
+    const trimmed = stepKey.trim();
+    if (trimmed.includes('.')) {
+      const dot = trimmed.lastIndexOf('.');
+      const subPart = normalizeSubName(trimmed.slice(0, dot));
+      const numPart = trimmed.slice(dot + 1).replace(/^[xX]_?/, '');
+      const qualified = this.stepsByName.get(`${subPart}.${numPart}`);
+      if (qualified) return qualified;
+      const byNum = this.stepsByName.get(numPart);
+      if (byNum) return byNum;
+    }
+    const clean = trimmed.replace(/^[xX]_?/, '');
+    return this.stepsByName.get(clean) ?? this.stepsByName.get(trimmed) ?? this.steps.get(trimmed);
+  }
+
   private isStepActiveByKey(stepKey: string): boolean | undefined {
-    const clean = stepKey.replace(/^[xX]_?/, '');
-    const byName = this.stepsByName.get(clean) ?? this.stepsByName.get(stepKey);
-    if (byName) return this.activeSteps.has(byName.componentId);
-    const byId = this.steps.get(stepKey);
-    if (byId) return this.activeSteps.has(byId.componentId);
-    return undefined;
+    const found = this.resolveStepByKey(stepKey);
+    return found ? this.activeSteps.has(found.componentId) : undefined;
   }
 
   private getStepTimeByKey(stepKey: string): number | undefined {
-    const clean = stepKey.replace(/^[xX]_?/, '');
-    const byName = this.stepsByName.get(clean) ?? this.stepsByName.get(stepKey);
-    if (byName) return this.activeSteps.has(byName.componentId) ? (this.stepTimers.get(byName.componentId) ?? 0) : 0;
-    const byId = this.steps.get(stepKey);
-    if (byId) return this.activeSteps.has(byId.componentId) ? (this.stepTimers.get(byId.componentId) ?? 0) : 0;
-    return undefined;
+    const found = this.resolveStepByKey(stepKey);
+    if (!found) return undefined;
+    return this.activeSteps.has(found.componentId) ? (this.stepTimers.get(found.componentId) ?? 0) : 0;
   }
 
   private buildEvalContext(
@@ -507,9 +538,16 @@ export class GrafcetEngine {
         if (!act.attachedStepId || !this.activeSteps.has(act.attachedStepId)) continue;
         const stepT = this.stepTimers.get(act.attachedStepId) ?? 0;
 
-        // Execute multi-statement continuous actionCode (e.g. "ClampExt := TRUE; LiftExt := FALSE;")
+        // Execute multi-statement continuous actionCode (e.g. "ClampExt := TRUE; LiftExt := FALSE;" or "IF X1 THEN Done := TRUE; END_IF;")
         if (!act.variable && act.allocation && (act.actionType === 'continuous' || act.actionType === 'conditional')) {
-          const stmts = act.allocation.split(';').map((s) => s.trim()).filter(Boolean);
+          let codeText = act.allocation.trim();
+          const ifMatch = /^if\s+(.+?)\s+then\s+([\s\S]+?)\s+end_if\s*;?$/i.exec(codeText);
+          if (ifMatch) {
+            const condCtx = this.buildEvalContext(0, externalInputs, combined, `codecond:${act.componentId}`, edgePrev);
+            if (!evaluateGrafcetBoolean(ifMatch[1]!, condCtx)) continue;
+            codeText = ifMatch[2]!;
+          }
+          const stmts = codeText.split(';').map((s) => s.trim()).filter(Boolean);
           for (const stmt of stmts) {
             if (!stmt.includes(':=')) continue;
             const ctx = this.buildEvalContext(0, externalInputs, combined, `code:${act.componentId}`, edgePrev);
@@ -555,12 +593,13 @@ export class GrafcetEngine {
     const idSet = new Set(stepIds);
     for (const act of this.actions) {
       if (act.actionType !== kind || !act.attachedStepId || !idSet.has(act.attachedStepId)) continue;
-      if (!act.allocation) continue;
+      const expr = formatAllocationExpr(act.variable, act.allocation);
+      if (!expr) continue;
       const ctx = this.buildEvalContext(0, externalInputs, this.storedVars, `alloc:${act.componentId}`, edgePrev);
       // Allow RHS to read derived vars too
       const mergedVars: Record<string, GrafcetValue> = { ...derivedVars, ...this.storedVars };
       ctx.variables = mergedVars;
-      const res = evaluateGrafcetAssignment(act.allocation, ctx);
+      const res = evaluateGrafcetAssignment(expr, ctx);
       if (res.ok && res.target !== undefined && res.value !== undefined) {
         this.storedVars[res.target] = res.value;
         derivedVars[res.target] = res.value;
@@ -659,10 +698,11 @@ export class GrafcetEngine {
         // Execute transition-attached actions
         for (const actId of tr.transitionActionIds) {
           const act = this.actions.find((a) => a.componentId === actId);
-          if (act?.allocation) {
+          const expr = act ? formatAllocationExpr(act.variable, act.allocation) : '';
+          if (act && expr) {
             const merged: Record<string, GrafcetValue> = { ...currentVars, ...this.storedVars };
             const ctx = this.buildEvalContext(0, externalInputs, merged, `tract:${act.componentId}`, edgePrev);
-            const res = evaluateGrafcetAssignment(act.allocation, ctx);
+            const res = evaluateGrafcetAssignment(expr, ctx);
             if (res.ok && res.target !== undefined && res.value !== undefined) {
               this.storedVars[res.target] = res.value;
             }
@@ -714,12 +754,15 @@ export class GrafcetEngine {
       const curCond = act.condition ? evaluateGrafcetBoolean(act.condition, ctx) : false;
       const prevCond = this.eventPrevStates.get(act.componentId) ?? false;
       this.eventPrevStates.set(act.componentId, curCond);
-      if (curCond && !prevCond && act.allocation) {
-        const merged: Record<string, GrafcetValue> = { ...finalOutputs, ...this.storedVars };
-        const res = evaluateGrafcetAssignment(act.allocation, this.buildEvalContext(0, externalInputs, merged, `evalloc:${act.componentId}`, edgePrev));
-        if (res.ok && res.target !== undefined && res.value !== undefined) {
-          this.storedVars[res.target] = res.value;
-          finalOutputs[res.target] = res.value;
+      if (curCond && !prevCond) {
+        const expr = formatAllocationExpr(act.variable, act.allocation);
+        if (expr) {
+          const merged: Record<string, GrafcetValue> = { ...finalOutputs, ...this.storedVars };
+          const res = evaluateGrafcetAssignment(expr, this.buildEvalContext(0, externalInputs, merged, `evalloc:${act.componentId}`, edgePrev));
+          if (res.ok && res.target !== undefined && res.value !== undefined) {
+            this.storedVars[res.target] = res.value;
+            finalOutputs[res.target] = res.value;
+          }
         }
       }
     }

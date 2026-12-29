@@ -195,7 +195,7 @@ function buildElectropneumaticLatch(): FluidForgeProject {
     description: 'Magnetic-piston double-acting cylinder with end-position reed switches',
   });
   addComponent(ctx, 'cmp-dr', COMPONENT_TYPE_IDS.MECH_DISTANCE_RULE, '-DR1', 440, 190, {
-    params: { maxDistanceMm: 160, unit: 'mm', label1: 'BG1_ret', x11: 0, x21: 8, label2: 'BG2_ext', x12: 152, x22: 160 },
+    params: { maxDistanceMm: 160, unit: 'mm', label1: 'BG1_ret', x11: 0, x12: 8, label2: 'BG2_ext', x21: 152, x22: 160 },
     links: { cylinderId: 'cmp-cyl' },
     description: 'Travel measurement scale and proximity marker rule for -A1',
   });
@@ -203,19 +203,27 @@ function buildElectropneumaticLatch(): FluidForgeProject {
   // Electrical latch control circuit
   addComponent(ctx, 'cmp-24v', COMPONENT_TYPE_IDS.ELEC_POT_24V, '-X24', 40, 285, { params: { voltageV: 24 } });
   addComponent(ctx, 'cmp-0v', COMPONENT_TYPE_IDS.ELEC_POT_0V, '-X0', 730, 285, { params: { voltageV: 0 } });
-  addComponent(ctx, 'cmp-sb-stop', COMPONENT_TYPE_IDS.ELEC_SWITCH_NC_PB, '-SF0', 130, 280, {
+  addComponent(ctx, 'cmp-sb-stop', COMPONENT_TYPE_IDS.ELEC_SWITCH_NC_PB, '-SF0', 110, 280, {
     description: 'Stop pushbutton (NC, breaks seal-in latch)',
   });
-  addComponent(ctx, 'cmp-sb-start', COMPONENT_TYPE_IDS.ELEC_SWITCH_NO_PB, '-SF1', 210, 330, {
+  addComponent(ctx, 'cmp-k2-nc', COMPONENT_TYPE_IDS.ELEC_CONTACT_NC, '-K2:11-12', 165, 280, {
+    links: { masterId: 'cmp-k2', coilDesignation: '-K2', targetLabel: '-K2' },
+    description: 'K2 auto-return break contact (resets seal-in latch at BG2)',
+  });
+  addComponent(ctx, 'cmp-sb-start', COMPONENT_TYPE_IDS.ELEC_SWITCH_NO_PB, '-SF1', 230, 330, {
     description: 'Start pushbutton (NO)',
   });
-  addComponent(ctx, 'cmp-k1-no', COMPONENT_TYPE_IDS.ELEC_CONTACT_NO, '-K1:13-14', 210, 230, {
+  addComponent(ctx, 'cmp-k1-no', COMPONENT_TYPE_IDS.ELEC_CONTACT_NO, '-K1:13-14', 230, 230, {
     links: { masterId: 'cmp-k1', coilDesignation: '-K1', targetLabel: '-K1' },
-    description: 'K1 latching seal-in NO contact',
+    description: 'K1 latching seal-in NO contact (in parallel with Start PB)',
   });
   addComponent(ctx, 'cmp-k1', COMPONENT_TYPE_IDS.ELEC_RELAY, '-K1', 325, 275, {
-    params: { coilResistanceOhm: 240, onDelayS: 0.005, offDelayS: 0.005 },
+    params: { coilResistanceOhm: 240, onDelayS: 0.004, offDelayS: 0.004 },
     description: 'Main latch control relay K1',
+  });
+  addComponent(ctx, 'cmp-k2', COMPONENT_TYPE_IDS.ELEC_RELAY, '-K2', 440, 335, {
+    params: { coilResistanceOhm: 240, onDelayS: 0.004, offDelayS: 0.004 },
+    description: 'Auto-return reset relay K2 energized by BG2',
   });
   addComponent(ctx, 'cmp-k1-ext', COMPONENT_TYPE_IDS.ELEC_CONTACT_NO, '-K1:23-24', 440, 230, {
     links: { masterId: 'cmp-k1', coilDesignation: '-K1', targetLabel: '-K1' },
@@ -223,11 +231,11 @@ function buildElectropneumaticLatch(): FluidForgeProject {
   });
   addComponent(ctx, 'cmp-y1', COMPONENT_TYPE_IDS.ELEC_SOLENOID, '-Y1', 560, 230, {
     params: { nominalVoltageV: 24, coilResistanceOhm: 120 },
-    links: { targetValveId: 'cmp-v52', targetLabel: '-V1' },
+    links: { targetValveId: 'cmp-v52', targetLabel: '-Y1' },
   });
   addComponent(ctx, 'cmp-y2', COMPONENT_TYPE_IDS.ELEC_SOLENOID, '-Y2', 560, 295, {
     params: { nominalVoltageV: 24, coilResistanceOhm: 120 },
-    links: { targetValveId: 'cmp-v52', targetLabel: '-V2' },
+    links: { targetValveId: 'cmp-v52', targetLabel: '-Y2' },
   });
   addComponent(ctx, 'cmp-hl-run', COMPONENT_TYPE_IDS.ELEC_LAMP, '-H1', 650, 230, {
     params: { nominalVoltageV: 24, powerW: 1.5, color: 'green' },
@@ -256,30 +264,36 @@ function buildElectropneumaticLatch(): FluidForgeProject {
   addWire(ctx, 'pneumatic', ['cmp-v52', '4'], ['cmp-cyl', '4'], { label: 'LineA', lengthM: 0.4, innerDiameterMm: 4 });
   addWire(ctx, 'pneumatic', ['cmp-v52', '2'], ['cmp-cyl', '2'], { label: 'LineB', lengthM: 0.4, innerDiameterMm: 4 });
 
-  // Seal-in relay electrical wires
+  // Seal-in relay electrical wires: 24V -> SF0(NC) -> K2(NC) -> (SF1 || K1:13-14) -> K1(A1) -> 0V
   addWire(ctx, 'electric', ['cmp-24v', 'L+'], ['cmp-sb-stop', '1'], { label: 'L+24V', wireColor: '#dc2626' });
-  addWire(ctx, 'electric', ['cmp-sb-stop', '2'], ['cmp-k1-no', '13'], { label: 'LatchBus', wireColor: '#111827' });
-  addWire(ctx, 'electric', ['cmp-k1-no', '14'], ['cmp-sb-start', '1'], { label: 'StartNode', wireColor: '#111827' });
+  addWire(ctx, 'electric', ['cmp-sb-stop', '2'], ['cmp-k2-nc', '21'], { label: 'StopOut', wireColor: '#111827' });
+  addWire(ctx, 'electric', ['cmp-k2-nc', '22'], ['cmp-sb-start', '1'], { label: 'LatchBus', wireColor: '#111827' });
+  addWire(ctx, 'electric', ['cmp-k2-nc', '22'], ['cmp-k1-no', '13'], { label: 'LatchBus', wireColor: '#111827' });
   addWire(ctx, 'electric', ['cmp-sb-start', '2'], ['cmp-k1', 'A1'], { label: 'CoilK1', wireColor: '#111827' });
+  addWire(ctx, 'electric', ['cmp-k1-no', '14'], ['cmp-k1', 'A1'], { label: 'CoilK1', wireColor: '#111827' });
   addWire(ctx, 'electric', ['cmp-k1', 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
-  addWire(ctx, 'electric', ['cmp-k1', '14'], ['cmp-k1-ext', '13'], { label: 'K1AuxSupply', wireColor: '#111827' });
+
+  // K1 auxiliary contact feeds extend solenoid Y1 and Run lamp H1
+  addWire(ctx, 'electric', ['cmp-24v', 'L+'], ['cmp-k1-ext', '13'], { label: 'L+24V', wireColor: '#dc2626' });
   addWire(ctx, 'electric', ['cmp-k1-ext', '14'], ['cmp-y1', 'A1'], { label: 'ExtendCoilY1', wireColor: '#111827' });
   addWire(ctx, 'electric', ['cmp-y1', 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
   addWire(ctx, 'electric', ['cmp-k1-ext', '14'], ['cmp-hl-run', '1'], { label: 'RunLamp', wireColor: '#16a34a' });
   addWire(ctx, 'electric', ['cmp-hl-run', '2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
 
-  // BG2 triggers auto-return solenoid Y2 and extended lamp
+  // BG2 triggers auto-return solenoid Y2, latch-reset relay K2, and extended lamp H2
   addWire(ctx, 'electric', ['cmp-24v', 'L+'], ['cmp-bg2', '1'], { label: 'L+24V', wireColor: '#dc2626' });
   addWire(ctx, 'electric', ['cmp-bg2', '2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
   addWire(ctx, 'electric', ['cmp-bg2', '3'], ['cmp-y2', 'A1'], { label: 'AutoReturnY2', wireColor: '#f59e0b' });
   addWire(ctx, 'electric', ['cmp-y2', 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
+  addWire(ctx, 'electric', ['cmp-bg2', '3'], ['cmp-k2', 'A1'], { label: 'ResetK2', wireColor: '#f59e0b' });
+  addWire(ctx, 'electric', ['cmp-k2', 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
   addWire(ctx, 'electric', ['cmp-bg2', '3'], ['cmp-hl-done', '1'], { label: 'ExtLamp', wireColor: '#f59e0b' });
   addWire(ctx, 'electric', ['cmp-hl-done', '2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
 
-  // BG1 supply/return connection (retracted feedback node)
+  // BG1 home sensor powered and ready for monitoring
   addWire(ctx, 'electric', ['cmp-24v', 'L+'], ['cmp-bg1', '1'], { label: 'L+24V', wireColor: '#dc2626' });
   addWire(ctx, 'electric', ['cmp-bg1', '2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
-  addWire(ctx, 'electric', ['cmp-bg1', '3'], ['cmp-k1-no', '13'], { label: 'RetractedInterlock', wireColor: '#6366f1' });
+  addWire(ctx, 'electric', ['cmp-bg1', '3'], ['cmp-0v', 'L-'], { label: 'HomeSenseRef', wireColor: '#6366f1' });
 
   return ctx.project;
 }
@@ -324,7 +338,7 @@ function buildElectropneumaticSequence(): FluidForgeProject {
     description: 'First sequencing cylinder (A) with end-position markers',
   });
   addComponent(ctx, 'cmp-drA', COMPONENT_TYPE_IDS.MECH_DISTANCE_RULE, '-DR1', 420, 155, {
-    params: { maxDistanceMm: 140, unit: 'mm', label1: 'A0_ret', x11: 0, x21: 8, label2: 'A1_ext', x12: 132, x22: 140 },
+    params: { maxDistanceMm: 140, unit: 'mm', label1: 'A0_ret', x11: 0, x12: 8, label2: 'A1_ext', x21: 132, x22: 140 },
     links: { cylinderId: 'cmp-cylA' },
     description: 'Travel scale and end markers for Cylinder A',
   });
@@ -350,7 +364,7 @@ function buildElectropneumaticSequence(): FluidForgeProject {
     description: 'Second sequencing cylinder (B) with end-position markers',
   });
   addComponent(ctx, 'cmp-drB', COMPONENT_TYPE_IDS.MECH_DISTANCE_RULE, '-DR2', 420, 250, {
-    params: { maxDistanceMm: 140, unit: 'mm', label1: 'B0_ret', x11: 0, x21: 8, label2: 'B1_ext', x12: 132, x22: 140 },
+    params: { maxDistanceMm: 140, unit: 'mm', label1: 'B0_ret', x11: 0, x12: 8, label2: 'B1_ext', x21: 132, x22: 140 },
     links: { cylinderId: 'cmp-cylB' },
     description: 'Travel scale and end markers for Cylinder B',
   });
@@ -365,11 +379,11 @@ function buildElectropneumaticSequence(): FluidForgeProject {
     description: 'Sequence start pushbutton (NO)',
   });
 
-  // Relay cascade: K1 (Step A+), K2 (Step B+), K3 (Step A-), K4 (Step B-)
-  addComponent(ctx, 'cmp-k1', COMPONENT_TYPE_IDS.ELEC_RELAY, '-K1', 320, 335, { description: 'Cascade relay Step 1 (A+)' });
-  addComponent(ctx, 'cmp-k2', COMPONENT_TYPE_IDS.ELEC_RELAY, '-K2', 430, 335, { description: 'Cascade relay Step 2 (B+)' });
-  addComponent(ctx, 'cmp-k3', COMPONENT_TYPE_IDS.ELEC_RELAY, '-K3', 540, 335, { description: 'Cascade relay Step 3 (A-)' });
-  addComponent(ctx, 'cmp-k4', COMPONENT_TYPE_IDS.ELEC_RELAY, '-K4', 650, 335, { description: 'Cascade relay Step 4 (B-)' });
+  // Latching step relay cascade: K1 (Step A+), K2 (Step B+), K3 (Step A-), K4 (Step B-)
+  addComponent(ctx, 'cmp-k1', COMPONENT_TYPE_IDS.ELEC_RELAY_LATCH, '-K1', 320, 335, { description: 'Cascade step relay Step 1 (A+)' });
+  addComponent(ctx, 'cmp-k2', COMPONENT_TYPE_IDS.ELEC_RELAY_LATCH, '-K2', 430, 335, { description: 'Cascade step relay Step 2 (B+)' });
+  addComponent(ctx, 'cmp-k3', COMPONENT_TYPE_IDS.ELEC_RELAY_LATCH, '-K3', 540, 335, { description: 'Cascade step relay Step 3 (A-)' });
+  addComponent(ctx, 'cmp-k4', COMPONENT_TYPE_IDS.ELEC_RELAY_LATCH, '-K4', 650, 335, { description: 'Cascade step relay Step 4 (B-)' });
 
   // Solenoid coils (4 outputs)
   addComponent(ctx, 'cmp-y1a', COMPONENT_TYPE_IDS.ELEC_SOLENOID, '-Y1A', 300, 275, {
@@ -407,14 +421,14 @@ function buildElectropneumaticSequence(): FluidForgeProject {
     links: { cylinderId: 'cmp-cylB' },
   });
 
-  // Cascade contact links
-  addComponent(ctx, 'cmp-k1-no', COMPONENT_TYPE_IDS.ELEC_CONTACT_NO, '-K1:13-14', 315, 425, {
+  // Cascade gating NO contacts (gate each end-position sensor with active previous step)
+  addComponent(ctx, 'cmp-k1-no', COMPONENT_TYPE_IDS.ELEC_CONTACT_NO, '-K1:23-24', 315, 425, {
     links: { masterId: 'cmp-k1', coilDesignation: '-K1', targetLabel: '-K1' },
   });
-  addComponent(ctx, 'cmp-k2-no', COMPONENT_TYPE_IDS.ELEC_CONTACT_NO, '-K2:13-14', 425, 425, {
+  addComponent(ctx, 'cmp-k2-no', COMPONENT_TYPE_IDS.ELEC_CONTACT_NO, '-K2:23-24', 425, 425, {
     links: { masterId: 'cmp-k2', coilDesignation: '-K2', targetLabel: '-K2' },
   });
-  addComponent(ctx, 'cmp-k3-no', COMPONENT_TYPE_IDS.ELEC_CONTACT_NO, '-K3:13-14', 535, 425, {
+  addComponent(ctx, 'cmp-k3-no', COMPONENT_TYPE_IDS.ELEC_CONTACT_NO, '-K3:23-24', 535, 425, {
     links: { masterId: 'cmp-k3', coilDesignation: '-K3', targetLabel: '-K3' },
   });
 
@@ -427,24 +441,32 @@ function buildElectropneumaticSequence(): FluidForgeProject {
   addWire(ctx, 'pneumatic', ['cmp-vB', '4'], ['cmp-cylB', '4'], { label: 'B1-Ext', lengthM: 0.35, innerDiameterMm: 4 });
   addWire(ctx, 'pneumatic', ['cmp-vB', '2'], ['cmp-cylB', '2'], { label: 'B1-Ret', lengthM: 0.35, innerDiameterMm: 4 });
 
-  // Electrical wires: supply rail to Stop & Start
+  // Electrical wires: supply rail -> Stop(NC) -> Start(NO) -> Step 1 Set (K1.S1)
   addWire(ctx, 'electric', ['cmp-24v', 'L+'], ['cmp-sb-stop', '1'], { label: 'L+24V', wireColor: '#dc2626' });
   addWire(ctx, 'electric', ['cmp-sb-stop', '2'], ['cmp-sb-start', '1'], { label: 'SeqPermit', wireColor: '#111827' });
-  addWire(ctx, 'electric', ['cmp-sb-start', '2'], ['cmp-k1', 'A1'], { label: 'StartStep1', wireColor: '#111827' });
-  addWire(ctx, 'electric', ['cmp-k1', 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
-  addWire(ctx, 'electric', ['cmp-k2', 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
-  addWire(ctx, 'electric', ['cmp-k3', 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
-  addWire(ctx, 'electric', ['cmp-k4', 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
+  addWire(ctx, 'electric', ['cmp-sb-start', '2'], ['cmp-k1', 'S1'], { label: 'StartStep1', wireColor: '#111827' });
 
-  // Step cascade wiring
-  addWire(ctx, 'electric', ['cmp-k1-no', '14'], ['cmp-k2', 'A1'], { label: 'A0_to_B+', wireColor: '#111827' });
-  addWire(ctx, 'electric', ['cmp-k2-no', '14'], ['cmp-k3', 'A1'], { label: 'B1_to_A-', wireColor: '#111827' });
-  addWire(ctx, 'electric', ['cmp-k3-no', '14'], ['cmp-k4', 'A1'], { label: 'A0_to_B-', wireColor: '#111827' });
-  addWire(ctx, 'electric', ['cmp-k1', '14'], ['cmp-k1-no', '13'], { label: 'K1Aux', wireColor: '#111827' });
-  addWire(ctx, 'electric', ['cmp-k2', '14'], ['cmp-k2-no', '13'], { label: 'K2Aux', wireColor: '#111827' });
-  addWire(ctx, 'electric', ['cmp-k3', '14'], ['cmp-k3-no', '13'], { label: 'K3Aux', wireColor: '#111827' });
+  // Relay power commons (A2 -> 0V) and contact inputs (11 <- 24V)
+  for (const kId of ['cmp-k1', 'cmp-k2', 'cmp-k3', 'cmp-k4']) {
+    addWire(ctx, 'electric', ['cmp-24v', 'L+'], [kId, '11'], { label: 'L+24V', wireColor: '#dc2626' });
+    addWire(ctx, 'electric', [kId, 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
+  }
 
-  // Solenoid & proximity supply/monitor wiring
+  // Step transition gating: (K1 && A1_ext) -> K2.S1, (K2 && B1_ext) -> K3.S1, (K3 && A0_ret) -> K4.S1
+  addWire(ctx, 'electric', ['cmp-bgA1', '3'], ['cmp-k1-no', '13'], { label: 'A1_Sense', wireColor: '#6366f1' });
+  addWire(ctx, 'electric', ['cmp-k1-no', '14'], ['cmp-k2', 'S1'], { label: 'SetStep2', wireColor: '#111827' });
+  addWire(ctx, 'electric', ['cmp-bgB1', '3'], ['cmp-k2-no', '13'], { label: 'B1_Sense', wireColor: '#6366f1' });
+  addWire(ctx, 'electric', ['cmp-k2-no', '14'], ['cmp-k3', 'S1'], { label: 'SetStep3', wireColor: '#111827' });
+  addWire(ctx, 'electric', ['cmp-bgA0', '3'], ['cmp-k3-no', '13'], { label: 'A0_Sense', wireColor: '#6366f1' });
+  addWire(ctx, 'electric', ['cmp-k3-no', '14'], ['cmp-k4', 'S1'], { label: 'SetStep4', wireColor: '#111827' });
+
+  // Step resets: next step resets previous step; B0_ret resets Step 4
+  addWire(ctx, 'electric', ['cmp-k2', '14'], ['cmp-k1', 'R1'], { label: 'ResetK1', wireColor: '#f59e0b' });
+  addWire(ctx, 'electric', ['cmp-k3', '14'], ['cmp-k2', 'R1'], { label: 'ResetK2', wireColor: '#f59e0b' });
+  addWire(ctx, 'electric', ['cmp-k4', '14'], ['cmp-k3', 'R1'], { label: 'ResetK3', wireColor: '#f59e0b' });
+  addWire(ctx, 'electric', ['cmp-bgB0', '3'], ['cmp-k4', 'R1'], { label: 'ResetK4', wireColor: '#f59e0b' });
+
+  // Solenoid drives from step relay outputs 14
   addWire(ctx, 'electric', ['cmp-k1', '14'], ['cmp-y1a', 'A1'], { label: 'A+_Coil', wireColor: '#16a34a' });
   addWire(ctx, 'electric', ['cmp-y1a', 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
   addWire(ctx, 'electric', ['cmp-k2', '14'], ['cmp-y1b', 'A1'], { label: 'B+_Coil', wireColor: '#16a34a' });
@@ -454,16 +476,10 @@ function buildElectropneumaticSequence(): FluidForgeProject {
   addWire(ctx, 'electric', ['cmp-k4', '14'], ['cmp-y2b', 'A1'], { label: 'B-_Coil', wireColor: '#16a34a' });
   addWire(ctx, 'electric', ['cmp-y2b', 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
 
-  // Sensor power & feedback contacts to next cascade stage
-  for (const [bgId, targetComp, targetPort] of [
-    ['cmp-bgA0', 'cmp-k1', 'A1'],
-    ['cmp-bgA1', 'cmp-k2-no', '13'],
-    ['cmp-bgB0', 'cmp-k3', 'A1'],
-    ['cmp-bgB1', 'cmp-k4', 'A1'],
-  ] as const) {
+  // Sensor power supply
+  for (const bgId of ['cmp-bgA0', 'cmp-bgA1', 'cmp-bgB0', 'cmp-bgB1']) {
     addWire(ctx, 'electric', ['cmp-24v', 'L+'], [bgId, '1'], { label: 'L+24V', wireColor: '#dc2626' });
     addWire(ctx, 'electric', [bgId, '2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
-    addWire(ctx, 'electric', [bgId, '3'], [targetComp, targetPort], { label: `${bgId}-FB`, wireColor: '#6366f1' });
   }
 
   return ctx.project;
@@ -721,7 +737,7 @@ function buildGrafcetHandling(): FluidForgeProject {
     description: 'Clamping cylinder -A1 (100 mm stroke)',
   });
   addComponent(ctx, 'cmp-drClamp', COMPONENT_TYPE_IDS.MECH_DISTANCE_RULE, '-DR1', 390, 138, {
-    params: { maxDistanceMm: 100, unit: 'mm', label1: 'X0_ClampRet', x11: 0, x21: 6, label2: 'X1_ClampExt', x12: 94, x22: 100 },
+    params: { maxDistanceMm: 100, unit: 'mm', label1: 'X0_ClampRet', x11: 0, x12: 6, label2: 'X1_ClampExt', x21: 94, x22: 100 },
     links: { cylinderId: 'cmp-cylClamp' },
   });
 
@@ -746,7 +762,7 @@ function buildGrafcetHandling(): FluidForgeProject {
     description: 'Lifting cylinder -A2 (160 mm stroke)',
   });
   addComponent(ctx, 'cmp-drLift', COMPONENT_TYPE_IDS.MECH_DISTANCE_RULE, '-DR2', 390, 244, {
-    params: { maxDistanceMm: 160, unit: 'mm', label1: 'X2_LiftRet', x11: 0, x21: 8, label2: 'X3_LiftExt', x12: 152, x22: 160 },
+    params: { maxDistanceMm: 160, unit: 'mm', label1: 'X2_LiftRet', x11: 0, x12: 8, label2: 'X3_LiftExt', x21: 152, x22: 160 },
     links: { cylinderId: 'cmp-cylLift' },
   });
 
@@ -756,39 +772,61 @@ function buildGrafcetHandling(): FluidForgeProject {
   addComponent(ctx, 'cmp-sb-start', COMPONENT_TYPE_IDS.ELEC_SWITCH_NO_PB, '-SF1', 120, 310, {
     description: 'Station Start pushbutton',
   });
-  addComponent(ctx, 'cmp-plc', COMPONENT_TYPE_IDS.GRAFCET_PLC_8I8Q, '-PL1', 545, 290, {
+  addComponent(ctx, 'cmp-plc', COMPONENT_TYPE_IDS.GRAFCET_PLC_8I8Q, '-PL1', 515, 290, {
+    params: {
+      LabelIn0: 'START',
+      LabelIn1: 'BG0',
+      LabelIn2: 'BG1',
+      LabelIn3: 'BG2',
+      LabelIn4: 'BG3',
+      LabelOut0: 'Y1',
+      LabelOut1: 'Y2',
+      LabelOut2: 'Y3',
+      LabelOut3: 'Y4',
+    },
     description: 'GRAFCET 8-input / 8-output PLC interface',
   });
-  addComponent(ctx, 'cmp-bgX0', COMPONENT_TYPE_IDS.ELEC_PROX_MAG, '-BG0', 220, 310, {
+  addComponent(ctx, 'cmp-bgX0', COMPONENT_TYPE_IDS.ELEC_PROX_MAG, '-BG0', 200, 310, {
     params: { sensingRangeMm: 6, outputType: 'PNP', markerLabel: 'X0_ClampRet' },
     links: { cylinderId: 'cmp-cylClamp' },
   });
-  addComponent(ctx, 'cmp-bgX1', COMPONENT_TYPE_IDS.ELEC_PROX_MAG, '-BG1', 285, 310, {
+  addComponent(ctx, 'cmp-bgX1', COMPONENT_TYPE_IDS.ELEC_PROX_MAG, '-BG1', 265, 310, {
     params: { sensingRangeMm: 6, outputType: 'PNP', markerLabel: 'X1_ClampExt' },
     links: { cylinderId: 'cmp-cylClamp' },
   });
-  addComponent(ctx, 'cmp-bgX2', COMPONENT_TYPE_IDS.ELEC_PROX_MAG, '-BG2', 350, 310, {
+  addComponent(ctx, 'cmp-bgX2', COMPONENT_TYPE_IDS.ELEC_PROX_MAG, '-BG2', 330, 310, {
     params: { sensingRangeMm: 8, outputType: 'PNP', markerLabel: 'X2_LiftRet' },
     links: { cylinderId: 'cmp-cylLift' },
   });
-  addComponent(ctx, 'cmp-bgX3', COMPONENT_TYPE_IDS.ELEC_PROX_MAG, '-BG3', 415, 310, {
+  addComponent(ctx, 'cmp-bgX3', COMPONENT_TYPE_IDS.ELEC_PROX_MAG, '-BG3', 395, 310, {
     params: { sensingRangeMm: 8, outputType: 'PNP', markerLabel: 'X3_LiftExt' },
     links: { cylinderId: 'cmp-cylLift' },
   });
-  // Electric-to-digital input interface bridges for PLC 8I8Q
-  addComponent(ctx, 'cmp-bi-start', COMPONENT_TYPE_IDS.DIG_ELEC_IN_BRIDGE, '-UB1', 470, 275, { params: { inputCount: 1, thresholdV: 10 } });
-  addComponent(ctx, 'cmp-bi-x0', COMPONENT_TYPE_IDS.DIG_ELEC_IN_BRIDGE, '-UB2', 470, 315, { params: { inputCount: 1, thresholdV: 10 } });
-  addComponent(ctx, 'cmp-bi-x1', COMPONENT_TYPE_IDS.DIG_ELEC_IN_BRIDGE, '-UB3', 470, 355, { params: { inputCount: 1, thresholdV: 10 } });
-  addComponent(ctx, 'cmp-bi-x2', COMPONENT_TYPE_IDS.DIG_ELEC_IN_BRIDGE, '-UB4', 470, 395, { params: { inputCount: 1, thresholdV: 10 } });
-  addComponent(ctx, 'cmp-bi-x3', COMPONENT_TYPE_IDS.DIG_ELEC_IN_BRIDGE, '-UB5', 470, 435, { params: { inputCount: 1, thresholdV: 10 } });
+  // Output solenoid coils driven by GRAFCET PLC Q0..Q3
+  addComponent(ctx, 'cmp-y1', COMPONENT_TYPE_IDS.ELEC_SOLENOID, '-Y1', 475, 420, {
+    params: { nominalVoltageV: 24, coilResistanceOhm: 120 },
+    links: { targetValveId: 'cmp-vClamp', targetLabel: '-Y1' },
+  });
+  addComponent(ctx, 'cmp-y2', COMPONENT_TYPE_IDS.ELEC_SOLENOID, '-Y2', 525, 420, {
+    params: { nominalVoltageV: 24, coilResistanceOhm: 120 },
+    links: { targetValveId: 'cmp-vClamp', targetLabel: '-Y2' },
+  });
+  addComponent(ctx, 'cmp-y3', COMPONENT_TYPE_IDS.ELEC_SOLENOID, '-Y3', 575, 420, {
+    params: { nominalVoltageV: 24, coilResistanceOhm: 120 },
+    links: { targetValveId: 'cmp-vLift', targetLabel: '-Y3' },
+  });
+  addComponent(ctx, 'cmp-y4', COMPONENT_TYPE_IDS.ELEC_SOLENOID, '-Y4', 625, 420, {
+    params: { nominalVoltageV: 24, coilResistanceOhm: 120 },
+    links: { targetValveId: 'cmp-vLift', targetLabel: '-Y4' },
+  });
 
-  // GRAFCET sequence (Steps 0..5, Transitions T1..T6, Action blocks A1..A6)
+  // GRAFCET sequence (Steps 0..5, Transitions T1..T6, Action blocks A1..A5)
   addComponent(ctx, 'cmp-s0', COMPONENT_TYPE_IDS.GRAFCET_STEP, 'S0', 670, 55, {
     params: { stepNumber: 0, isInitial: true },
     description: 'Step 0: Initial idle state',
   });
   addComponent(ctx, 'cmp-t1', COMPONENT_TYPE_IDS.GRAFCET_TRANSITION, 'T1', 660, 118, {
-    params: { transitionNumber: 1, condition: 'START AND X0 AND X2' },
+    params: { transitionNumber: 1, condition: 'START AND BG0 AND BG2' },
     description: 'T1: Start pressed and both cylinders retracted',
   });
   addComponent(ctx, 'cmp-s1', COMPONENT_TYPE_IDS.GRAFCET_STEP, 'S1', 670, 165, {
@@ -796,63 +834,63 @@ function buildGrafcetHandling(): FluidForgeProject {
     description: 'Step 1: Clamp workpiece',
   });
   addComponent(ctx, 'cmp-a1', COMPONENT_TYPE_IDS.GRAFCET_ACTION, 'A1', 755, 167, {
-    params: { qualifier: 'N', actionCode: 'ClampExt := TRUE; LiftExt := FALSE;' },
-    description: 'Continuous action: clamp cylinder extends',
+    params: { qualifier: 'N', actionCode: 'Y1 := TRUE; Y2 := FALSE;' },
+    description: 'Continuous action: clamp cylinder extends (-Y1)',
   });
   addComponent(ctx, 'cmp-a1c', COMPONENT_TYPE_IDS.GRAFCET_ACTION, 'A1C', 850, 167, {
-    params: { qualifier: 'N', actionCode: 'if X1 THEN ClampDone := TRUE; END_IF;' },
+    params: { qualifier: 'N', actionCode: 'IF BG1 THEN ClampDone := TRUE; END_IF;' },
     description: 'Conditional action: confirm clamping reached',
   });
   addComponent(ctx, 'cmp-t2', COMPONENT_TYPE_IDS.GRAFCET_TRANSITION, 'T2', 660, 228, {
-    params: { transitionNumber: 2, condition: 'X1' },
-    description: 'T2: Clamp extended sensor X1 active',
+    params: { transitionNumber: 2, condition: 'BG1' },
+    description: 'T2: Clamp extended sensor BG1 active',
   });
   addComponent(ctx, 'cmp-s2', COMPONENT_TYPE_IDS.GRAFCET_STEP, 'S2', 670, 275, {
     params: { stepNumber: 2, isInitial: false },
     description: 'Step 2: Lift workpiece',
   });
   addComponent(ctx, 'cmp-a2', COMPONENT_TYPE_IDS.GRAFCET_ACTION, 'A2', 755, 277, {
-    params: { qualifier: 'N', actionCode: 'ClampExt := TRUE; LiftExt := TRUE;' },
-    description: 'Continuous action: hold clamp and lift cylinder extends',
+    params: { qualifier: 'N', actionCode: 'Y3 := TRUE; Y4 := FALSE;' },
+    description: 'Continuous action: hold clamp and lift cylinder extends (-Y3)',
   });
   addComponent(ctx, 'cmp-t3', COMPONENT_TYPE_IDS.GRAFCET_TRANSITION, 'T3', 660, 338, {
-    params: { transitionNumber: 3, condition: 'X3' },
-    description: 'T3: Lift extended sensor X3 active',
+    params: { transitionNumber: 3, condition: 'BG3' },
+    description: 'T3: Lift extended sensor BG3 active',
   });
   addComponent(ctx, 'cmp-s3', COMPONENT_TYPE_IDS.GRAFCET_STEP, 'S3', 670, 385, {
     params: { stepNumber: 3, isInitial: false },
     description: 'Step 3: Timed dwell 0.5 s at raised position',
   });
   addComponent(ctx, 'cmp-a3', COMPONENT_TYPE_IDS.GRAFCET_ACTION, 'A3', 755, 387, {
-    params: { qualifier: 'L', actionCode: 'HoldLamp := TRUE;' },
-    description: 'Time-limited/continuous hold action during raised dwell',
+    params: { qualifier: 'N', actionCode: 'HoldLamp := TRUE;' },
+    description: 'Continuous hold indicator during 0.5 s raised dwell',
   });
   addComponent(ctx, 'cmp-t4', COMPONENT_TYPE_IDS.GRAFCET_TRANSITION, 'T4', 660, 448, {
     params: { transitionNumber: 4, condition: '0.5s/X3' },
-    description: 'T4: Hold 0.5 s while X3 remains active',
+    description: 'T4: Hold 0.5 s while Step 3 remains active',
   });
   addComponent(ctx, 'cmp-s4', COMPONENT_TYPE_IDS.GRAFCET_STEP, 'S4', 670, 495, {
     params: { stepNumber: 4, isInitial: false },
     description: 'Step 4: Lower lifting cylinder',
   });
   addComponent(ctx, 'cmp-a4', COMPONENT_TYPE_IDS.GRAFCET_ACTION, 'A4', 755, 497, {
-    params: { qualifier: 'N', actionCode: 'ClampExt := TRUE; LiftExt := FALSE;' },
-    description: 'Continuous action: lower load while keeping clamp engaged',
+    params: { qualifier: 'N', actionCode: 'Y3 := FALSE; Y4 := TRUE;' },
+    description: 'Continuous action: lower load while keeping clamp engaged (-Y4)',
   });
   addComponent(ctx, 'cmp-t5', COMPONENT_TYPE_IDS.GRAFCET_TRANSITION, 'T5', 660, 558, {
-    params: { transitionNumber: 5, condition: 'X2' },
-    description: 'T5: Lift cylinder fully retracted sensor X2 active',
+    params: { transitionNumber: 5, condition: 'BG2' },
+    description: 'T5: Lift cylinder fully retracted sensor BG2 active',
   });
   addComponent(ctx, 'cmp-s5', COMPONENT_TYPE_IDS.GRAFCET_STEP, 'S5', 670, 605, {
     params: { stepNumber: 5, isInitial: false },
     description: 'Step 5: Release clamping cylinder',
   });
   addComponent(ctx, 'cmp-a5', COMPONENT_TYPE_IDS.GRAFCET_ACTION, 'A5', 755, 607, {
-    params: { qualifier: 'R', actionCode: 'ClampExt := FALSE; LiftExt := FALSE; CycleDone := TRUE;' },
-    description: 'Stored/reset action: release clamp at cycle end',
+    params: { qualifier: 'N', actionCode: 'Y1 := FALSE; Y2 := TRUE; CycleDone := TRUE;' },
+    description: 'Continuous action: release clamp at cycle end (-Y2)',
   });
   addComponent(ctx, 'cmp-t6', COMPONENT_TYPE_IDS.GRAFCET_TRANSITION, 'T6', 660, 668, {
-    params: { transitionNumber: 6, condition: 'X0 AND X2' },
+    params: { transitionNumber: 6, condition: 'BG0 AND BG2' },
     description: 'T6: Both actuators fully retracted -> cycle loops back to Step 0',
   });
 
@@ -885,17 +923,18 @@ function buildGrafcetHandling(): FluidForgeProject {
   addWire(ctx, 'grafcet', ['cmp-s5', 'OUT'], ['cmp-a5', 'LINK'], { label: 'S5-A5', lineStyle: 'grafcet' });
   addWire(ctx, 'grafcet', ['cmp-t6', 'OUT'], ['cmp-s0', 'IN'], { label: 'T6->S0', lineStyle: 'grafcet' });
 
-  // Electrical power & PLC 8I8Q input interface bridges
+  // Electrical power & direct 24 V PLC 8I8Q inputs (I0..I4) and outputs (Q0..Q3 -> solenoids -Y1..-Y4)
   addWire(ctx, 'electric', ['cmp-24v', 'L+'], ['cmp-plc', 'L+'], { label: 'L+24V', wireColor: '#dc2626' });
   addWire(ctx, 'electric', ['cmp-plc', 'M'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
-  addWire(ctx, 'electric', ['cmp-sb-start', '2'], ['cmp-bi-start', 'IN1'], { label: 'START_E', wireColor: '#111827' });
-  addWire(ctx, 'electric', ['cmp-bgX0', '3'], ['cmp-bi-x0', 'IN1'], { label: 'X0_E', wireColor: '#111827' });
-  addWire(ctx, 'electric', ['cmp-bgX1', '3'], ['cmp-bi-x1', 'IN1'], { label: 'X1_E', wireColor: '#111827' });
-  addWire(ctx, 'electric', ['cmp-bgX2', '3'], ['cmp-bi-x2', 'IN1'], { label: 'X2_E', wireColor: '#111827' });
-  addWire(ctx, 'electric', ['cmp-bgX3', '3'], ['cmp-bi-x3', 'IN1'], { label: 'X3_E', wireColor: '#111827' });
-  for (const [biId, plcPort] of [['cmp-bi-start', 'I0'], ['cmp-bi-x0', 'I1'], ['cmp-bi-x1', 'I2'], ['cmp-bi-x2', 'I3'], ['cmp-bi-x3', 'I4']] as const) {
-    addWire(ctx, 'electric', [biId, 'COM'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
-    addWire(ctx, 'digital', [biId, 'OUT1'], ['cmp-plc', plcPort], { label: plcPort, lineStyle: 'digital' });
+  addWire(ctx, 'electric', ['cmp-sb-start', '2'], ['cmp-plc', 'I0'], { label: 'START_I0', wireColor: '#111827' });
+  addWire(ctx, 'electric', ['cmp-bgX0', '3'], ['cmp-plc', 'I1'], { label: 'BG0_I1', wireColor: '#111827' });
+  addWire(ctx, 'electric', ['cmp-bgX1', '3'], ['cmp-plc', 'I2'], { label: 'BG1_I2', wireColor: '#111827' });
+  addWire(ctx, 'electric', ['cmp-bgX2', '3'], ['cmp-plc', 'I3'], { label: 'BG2_I3', wireColor: '#111827' });
+  addWire(ctx, 'electric', ['cmp-bgX3', '3'], ['cmp-plc', 'I4'], { label: 'BG3_I4', wireColor: '#111827' });
+
+  for (const [qPort, yId] of [['Q0', 'cmp-y1'], ['Q1', 'cmp-y2'], ['Q2', 'cmp-y3'], ['Q3', 'cmp-y4']] as const) {
+    addWire(ctx, 'electric', ['cmp-plc', qPort], [yId, 'A1'], { label: `${qPort}_Sol`, wireColor: '#16a34a' });
+    addWire(ctx, 'electric', [yId, 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
   }
 
   // Power sensors & Start button

@@ -464,7 +464,7 @@ export class PneumaticSolver {
         const targetSig = manual ? 0.5 : solL.signal !== 0 ? solL.signal : -solR.signal;
         const alpha = Math.min(1, dt / Math.max(0.005, cfg.onDelayS));
         vst.spoolContinuous += (Math.max(-1, Math.min(1, targetSig)) - vst.spoolContinuous) * alpha;
-        vst.spoolIndex = vst.spoolContinuous > 0.05 ? 0 : vst.spoolContinuous < -0.05 ? 2 : 1;
+        vst.spoolIndex = vst.spoolContinuous > 0.05 ? 2 : vst.spoolContinuous < -0.05 ? 0 : 1;
         continue;
       }
 
@@ -860,7 +860,7 @@ export class PneumaticSolver {
               const u = vst.spoolContinuous; // -1..1
               const mag = Math.abs(u);
               if (mag > 0.01) {
-                const boxIdx = u > 0 ? 0 : 2;
+                const boxIdx = u > 0 ? 2 : 0;
                 const box: ValveBoxSpec | undefined = cfg.boxes[boxIdx];
                 if (box) {
                   for (const path of box.paths) {

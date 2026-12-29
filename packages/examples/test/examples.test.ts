@@ -44,8 +44,15 @@ const EXPECTED_EXAMPLE_IDS: readonly string[] = [
   'hyd-proportional-vel',
 ];
 
-function isPortCompatible(portType: string, wireDomain: string): boolean {
+function isPortCompatible(portType: string, wireDomain: string, compTypeId?: string): boolean {
   if (portType === wireDomain) return true;
+  if (
+    (compTypeId === COMPONENT_TYPE_IDS.GRAFCET_PLC_8I8Q || compTypeId === COMPONENT_TYPE_IDS.GRAFCET_PLC_16I16Q) &&
+    portType === 'digital' &&
+    wireDomain === 'electric'
+  ) {
+    return true;
+  }
   if (wireDomain === 'signal') return portType === 'electric' || portType === 'digital';
   if (wireDomain === 'electric' || wireDomain === 'digital') return portType === 'signal';
   return false;
@@ -143,11 +150,11 @@ describe('Didactic Examples Library (16 circuits)', () => {
           );
 
           assert.ok(
-            isPortCompatible(fromPort!.type, wire.domain),
+            isPortCompatible(fromPort!.type, wire.domain, fromComp.typeId),
             `${meta.id}: wire "${wire.id}" domain "${wire.domain}" incompatible with from-port "${fromPort!.type}"`
           );
           assert.ok(
-            isPortCompatible(toPort!.type, wire.domain),
+            isPortCompatible(toPort!.type, wire.domain, toComp.typeId),
             `${meta.id}: wire "${wire.id}" domain "${wire.domain}" incompatible with to-port "${toPort!.type}"`
           );
 
@@ -324,12 +331,13 @@ describe('Didactic Examples Library (16 circuits)', () => {
     assert.ok(ldProg?.ladderRungs && ldProg.ladderRungs.length >= 5, 'plc-ladder-conveyor must define LD rungs');
 
     const eng = new LadderEngine(ldProg!.ladderRungs);
-    let res = eng.scan(10, { START_PB: false, STOP_PB: false });
+    // STOP_PB is wired to a fail-safe NC Stop pushbutton (true when closed/healthy, false when pressed)
+    let res = eng.scan(10, { START_PB: false, STOP_PB: true });
     assert.deepEqual(res.errors, []);
     assert.equal(eng.getVariable('CONVEYOR_RUN'), false);
 
     // Press Start -> latches CONVEYOR_RUN, solenoid, motor, run lamp
-    res = eng.scan(10, { START_PB: true, STOP_PB: false });
+    res = eng.scan(10, { START_PB: true, STOP_PB: true });
     assert.deepEqual(res.errors, []);
     assert.equal(eng.getVariable('CONVEYOR_RUN'), true);
     assert.equal(eng.getVariable('SOLENOID_Y1'), true);
@@ -337,12 +345,12 @@ describe('Didactic Examples Library (16 circuits)', () => {
     assert.equal(eng.getVariable('RUN_LAMP'), true);
 
     // Release Start -> seal-in contact keeps CONVEYOR_RUN latched
-    res = eng.scan(10, { START_PB: false, STOP_PB: false });
+    res = eng.scan(10, { START_PB: false, STOP_PB: true });
     assert.deepEqual(res.errors, []);
     assert.equal(eng.getVariable('CONVEYOR_RUN'), true);
 
-    // Press Stop -> drops latch immediately
-    res = eng.scan(10, { START_PB: false, STOP_PB: true });
+    // Press Stop (NC opens -> STOP_PB = false) -> drops latch immediately
+    res = eng.scan(10, { START_PB: false, STOP_PB: false });
     assert.deepEqual(res.errors, []);
     assert.equal(eng.getVariable('CONVEYOR_RUN'), false);
     assert.equal(eng.getVariable('MOTOR_RUN'), false);

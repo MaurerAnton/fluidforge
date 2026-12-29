@@ -256,7 +256,9 @@ export class SimulationEngine {
         }
       }
       if (effectiveManual.has(c.id)) {
-        logicInputs[c.designation] = effectiveManual.get(c.id)!;
+        const isNc = c.typeId.includes('_nc_') || c.typeId === COMPONENT_TYPE_IDS.ELEC_ESTOP_MUSHROOM;
+        const pressed = effectiveManual.get(c.id)!;
+        logicInputs[c.designation] = isNc ? !pressed : pressed;
       }
     }
 

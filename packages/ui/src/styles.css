@@ -342,6 +342,10 @@ textarea {
   display: none;
 }
 
+.ff-workbench.hide-sidebars .ff-center {
+  grid-column: 2;
+}
+
 .ff-sidebar {
   display: flex;
   flex-direction: column;

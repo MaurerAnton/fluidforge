@@ -15,6 +15,7 @@ import type {
   VectorPrimitive,
   WireConnection,
 } from '../../core/src/types.ts';
+import { getComponentPorts, getPortWorldPosition } from '@fluidforge/core';
 import {
   LIGHT_THEME,
   getPressureColor,
@@ -53,7 +54,8 @@ export interface Canvas2DContextLike {
   stroke?(): void;
   fillRect?(x: number, y: number, w: number, h: number): void;
   strokeRect?(x: number, y: number, w: number, h: number): void;
-  fillText?(text: string, x: number, y: number): void;
+  fillText?(text: string, x: number, y: number, maxWidth?: number): void;
+  strokeText?(text: string, x: number, y: number, maxWidth?: number): void;
   measureText?(text: string): { width: number };
 }
 
@@ -80,7 +82,9 @@ export interface PageRenderOptions extends PrimitiveRenderOptions {
   showFaults?: boolean;
   showWireJumps?: boolean;
   showFlowArrows?: boolean;
+  showWireLabels?: boolean;
   titleBlockNote?: string;
+  totalPages?: number;
 }
 
 export interface SvgRenderOptions {
@@ -163,16 +167,16 @@ export function buildComponentPrimitives(
 
   const typeId = component.typeId;
   if (isPneumaticType(typeId)) {
-    return buildPneumaticPrimitives(component, runtimeState, theme);
+    return addBoundaryLeadStubs(component, buildPneumaticPrimitives(component, runtimeState, theme), theme);
   }
   if (isHydraulicType(typeId)) {
-    return buildHydraulicPrimitives(component, runtimeState, theme);
+    return addBoundaryLeadStubs(component, buildHydraulicPrimitives(component, runtimeState, theme), theme);
   }
   if (isElectricType(typeId)) {
     return buildElectricPrimitives(component, runtimeState, theme);
   }
   if (isDigitalType(typeId)) {
-    return buildDigitalGrafcetPrimitives(component, runtimeState, theme);
+    return addBoundaryLeadStubs(component, buildDigitalGrafcetPrimitives(component, runtimeState, theme), theme);
   }
 
   // Dispatch fallback by domain inferred from typeId
@@ -180,6 +184,145 @@ export function buildComponentPrimitives(
     return buildPneumaticPrimitives(component, runtimeState, theme);
   }
   return [vRect(2, 2, Math.max(4, component.width - 4), Math.max(4, component.height - 4), { stroke: theme.symbolStroke })];
+}
+
+/**
+ * Adds clean horizontal/vertical lead stubs from actual catalog port coordinates to the nearest
+ * drawn symbol segment so every wire visually terminates cleanly on the component body.
+ */
+function addBoundaryLeadStubs(
+  comp: ComponentInstance,
+  prims: VectorPrimitive[],
+  theme: SchematicTheme,
+): VectorPrimitive[] {
+  if (prims.length === 0) return prims;
+  const ports = getComponentPorts(comp);
+  if (ports.length === 0) return prims;
+
+  const segs: Array<[Point2D, Point2D]> = [];
+  const pts: Point2D[] = [];
+  for (const p of prims) {
+    if (p.kind === 'line') {
+      segs.push([{ x: p.x1, y: p.y1 }, { x: p.x2, y: p.y2 }]);
+      pts.push({ x: p.x1, y: p.y1 }, { x: p.x2, y: p.y2 });
+    } else if (p.kind === 'polyline') {
+      for (const q of p.points) pts.push(q);
+      for (let i = 0; i < p.points.length - 1; i++) segs.push([p.points[i]!, p.points[i + 1]!]);
+      if (p.closed && p.points.length > 2) segs.push([p.points[p.points.length - 1]!, p.points[0]!]);
+    } else if (p.kind === 'rect') {
+      const c1 = { x: p.x, y: p.y };
+      const c2 = { x: p.x + p.width, y: p.y };
+      const c3 = { x: p.x + p.width, y: p.y + p.height };
+      const c4 = { x: p.x, y: p.y + p.height };
+      segs.push([c1, c2], [c2, c3], [c3, c4], [c4, c1]);
+      pts.push(c1, c2, c3, c4);
+    } else if (p.kind === 'circle') {
+      pts.push({ x: p.cx, y: p.cy });
+      segs.push([{ x: p.cx - p.r, y: p.cy }, { x: p.cx + p.r, y: p.cy }]);
+    }
+  }
+  if (pts.length === 0) return prims;
+
+  const distToSeg = (pt: Point2D, a: Point2D, b: Point2D): number => {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-6) return Math.hypot(pt.x - a.x, pt.y - a.y);
+    const t = Math.max(0, Math.min(1, ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / lenSq));
+    return Math.hypot(pt.x - (a.x + t * dx), pt.y - (a.y + t * dy));
+  };
+
+  const extra: VectorPrimitive[] = [];
+  for (const port of ports) {
+    let minD = Infinity;
+    for (const q of pts) {
+      minD = Math.min(minD, Math.hypot(q.x - port.x, q.y - port.y));
+    }
+    for (const [a, b] of segs) {
+      minD = Math.min(minD, distToSeg(port, a, b));
+    }
+    if (minD <= 3.2) continue;
+
+    const onLeft = port.x <= 1;
+    const onRight = port.x >= comp.width - 1;
+    const onTop = port.y <= 1;
+    const onBottom = port.y >= comp.height - 1;
+
+    let bestDist = Infinity;
+    let target: Point2D | null = null;
+    const snapAxis = (horiz: boolean, fromSide: 'left' | 'right' | 'top' | 'bottom'): void => {
+      for (const [a, b] of segs) {
+        if (horiz) {
+          const y = port.y;
+          const minY = Math.min(a.y, b.y);
+          const maxY = Math.max(a.y, b.y);
+          if (y < minY - 1.5 || y > maxY + 1.5) continue;
+          const t = Math.abs(b.y - a.y) < 1e-4 ? 0 : (y - a.y) / (b.y - a.y);
+          const ix = a.x + t * (b.x - a.x);
+          const valid =
+            fromSide === 'left'
+              ? ix >= port.x && ix <= comp.width * 0.85
+              : ix <= port.x && ix >= comp.width * 0.15;
+          const rayLen = Math.abs(ix - port.x);
+          if (valid && rayLen < bestDist) {
+            bestDist = rayLen;
+            target = { x: ix, y };
+          }
+        } else {
+          const x = port.x;
+          const minX = Math.min(a.x, b.x);
+          const maxX = Math.max(a.x, b.x);
+          if (x < minX - 1.5 || x > maxX + 1.5) continue;
+          const t = Math.abs(b.x - a.x) < 1e-4 ? 0 : (x - a.x) / (b.x - a.x);
+          const iy = a.y + t * (b.y - a.y);
+          const valid =
+            fromSide === 'top'
+              ? iy >= port.y && iy <= comp.height * 0.85
+              : iy <= port.y && iy >= comp.height * 0.15;
+          const rayLen = Math.abs(iy - port.y);
+          if (valid && rayLen < bestDist) {
+            bestDist = rayLen;
+            target = { x, y: iy };
+          }
+        }
+      }
+    };
+
+    if (onLeft) snapAxis(true, 'left');
+    else if (onRight) snapAxis(true, 'right');
+    else if (onTop) snapAxis(false, 'top');
+    else if (onBottom) snapAxis(false, 'bottom');
+
+    if (!target) {
+      let nearest: Point2D | null = null;
+      let nd = 28;
+      for (const q of pts) {
+        const d = Math.hypot(q.x - port.x, q.y - port.y);
+        if (d < nd) {
+          nd = d;
+          nearest = q;
+        }
+      }
+      target = nearest;
+    }
+
+    if (target && Math.hypot(target.x - port.x, target.y - port.y) > 1.5 && Math.hypot(target.x - port.x, target.y - port.y) < 32) {
+      const pType = port.type;
+      const stubColor =
+        pType === 'electric' || pType === 'signal' || pType === 'digital'
+          ? theme.elecWire
+          : pType === 'grafcet'
+            ? theme.grafcetStroke
+            : theme.symbolStroke;
+      extra.push(
+        vLine(port.x, port.y, target.x, target.y, {
+          stroke: stubColor,
+          strokeWidth: 1.15,
+        }),
+      );
+    }
+  }
+  return extra.length > 0 ? [...extra, ...prims] : prims;
 }
 
 // ============================================================================
@@ -448,10 +591,10 @@ export function drawPrimitivesToCanvas(
         break;
       }
       case 'text': {
-        const fontSize = p.fontSize ?? 7;
-        const weight = p.bold ? '700' : '500';
+        const fontSize = p.fontSize ?? 5.5;
+        const bold = Boolean(p.bold);
         if (typeof ctx.font !== 'undefined') {
-          ctx.font = `${weight} ${fontSize}px "Inter", "Segoe UI", system-ui, -apple-system, sans-serif`;
+          ctx.font = formatCssFont(fontSize, bold, SANS_FONT_STACK);
         }
         if (typeof ctx.textAlign !== 'undefined') {
           ctx.textAlign = p.align ?? 'left';
@@ -459,9 +602,21 @@ export function drawPrimitivesToCanvas(
         if (typeof ctx.textBaseline !== 'undefined') {
           ctx.textBaseline = p.baseline ?? 'alphabetic';
         }
-        ctx.fillStyle = p.color ?? theme.textPrimary;
         setCanvasDash(ctx, undefined);
-        ctx.fillText?.(p.text, p.x, p.y);
+        const maxW = p.maxWidth;
+        if (p.halo && typeof ctx.strokeText === 'function') {
+          ctx.save?.();
+          ctx.strokeStyle = theme.paperBackground;
+          ctx.lineWidth = Math.max(1.6, fontSize * 0.42);
+          if (typeof ctx.lineJoin !== 'undefined') ctx.lineJoin = 'round';
+          if (typeof ctx.lineCap !== 'undefined') ctx.lineCap = 'round';
+          if (maxW !== undefined) ctx.strokeText(p.text, p.x, p.y, maxW);
+          else ctx.strokeText(p.text, p.x, p.y);
+          ctx.restore?.();
+        }
+        ctx.fillStyle = p.color ?? theme.textPrimary;
+        if (maxW !== undefined) ctx.fillText?.(p.text, p.x, p.y, maxW);
+        else ctx.fillText?.(p.text, p.x, p.y);
         break;
       }
       default:
@@ -542,7 +697,20 @@ function primitiveToSvg(p: VectorPrimitive, theme: SchematicTheme): string {
       return `<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round"/>`;
     }
     case 'text': {
-      const fontSize = f(p.fontSize ?? 7);
+      const fontSize = p.fontSize ?? 5.5;
+      const effectiveMaxW =
+        p.maxWidth !== undefined
+          ? p.maxWidth
+          : p.text.length > 22
+            ? DEFAULT_TEXT_MAX_WIDTH
+            : undefined;
+      const displayText =
+        effectiveMaxW !== undefined
+          ? fitTextWithEllipsis(p.text, effectiveMaxW, (cand) =>
+              estimateTextWidth(cand, fontSize, Boolean(p.bold)),
+            )
+          : p.text;
+      const fontSizeStr = f(fontSize);
       const anchor = p.align === 'center' ? 'middle' : p.align === 'right' ? 'end' : 'start';
       const baseline =
         p.baseline === 'middle'
@@ -554,7 +722,10 @@ function primitiveToSvg(p: VectorPrimitive, theme: SchematicTheme): string {
               : 'auto';
       const fill = escapeXml(p.color ?? theme.textPrimary);
       const weight = p.bold ? ' font-weight="700"' : ' font-weight="500"';
-      return `<text x="${f(p.x)}" y="${f(p.y)}" font-size="${fontSize}" text-anchor="${anchor}" dominant-baseline="${baseline}" fill="${fill}" font-family="Inter, Segoe UI, system-ui, sans-serif"${weight}>${escapeXml(p.text)}</text>`;
+      const haloAttr = p.halo
+        ? ` paint-order="stroke" stroke="${escapeXml(theme.paperBackground)}" stroke-width="${f(Math.max(1.4, fontSize * 0.36))}" stroke-linejoin="round"`
+        : '';
+      return `<text x="${f(p.x)}" y="${f(p.y)}" font-size="${fontSizeStr}" text-anchor="${anchor}" dominant-baseline="${baseline}" fill="${fill}" font-family="Inter, Liberation Sans, Segoe UI, DejaVu Sans, system-ui, sans-serif"${weight}${haloAttr}>${escapeXml(displayText)}</text>`;
     }
     default:
       return '';
@@ -586,6 +757,11 @@ export function renderPrimitivesToSvg(
 // ============================================================================
 
 function getPortPosition(comp: ComponentInstance, port: PortSpec): Point2D {
+  const specPort = getComponentPorts(comp).find((p) => p.id === port.id);
+  if (specPort) {
+    const world = getPortWorldPosition(comp, port.id);
+    if (world) return world;
+  }
   return transformComponentPoint(port.x, port.y, comp);
 }
 
@@ -599,53 +775,57 @@ function resolveWirePoints(
   const endPt: Point2D = { x: toComp ? toComp.x : 0, y: toComp ? toComp.y + toComp.height / 2 : 0 };
 
   if (fromComp) {
-    const port = findPortOnComponent(fromComp, wire.from.portId);
-    if (port) Object.assign(startPt, getPortPosition(fromComp, port));
+    const wPos = getPortWorldPosition(fromComp, wire.from.portId);
+    if (wPos) Object.assign(startPt, wPos);
   }
   if (toComp) {
-    const port = findPortOnComponent(toComp, wire.to.portId);
-    if (port) Object.assign(endPt, getPortPosition(toComp, port));
+    const wPos = getPortWorldPosition(toComp, wire.to.portId);
+    if (wPos) Object.assign(endPt, wPos);
   }
 
   const pts: Point2D[] = [startPt];
-  for (const wp of wire.waypoints) {
-    pts.push({ x: wp.x, y: wp.y });
+  if (wire.waypoints && wire.waypoints.length > 0) {
+    for (const wp of wire.waypoints) {
+      pts.push({ x: wp.x, y: wp.y });
+    }
+  } else if (Math.abs(startPt.x - endPt.x) > 0.5 && Math.abs(startPt.y - endPt.y) > 0.5) {
+    // Guarantee clean 90-degree orthogonal wiring even when no explicit waypoints were computed
+    const midX = Math.round(((startPt.x + endPt.x) / 2) * 2) / 2;
+    pts.push({ x: midX, y: startPt.y }, { x: midX, y: endPt.y });
   }
   pts.push(endPt);
-  return pts;
+  return simplifyWirePolyline(pts);
 }
 
-/**
- * Derive default port coordinates for a component when core `ComponentSpec.ports` is not attached
- * to `ComponentInstance`. Core stores ports in the registry; for the renderer, look up well-known
- * port positions if a port isn't explicitly found, else anchor at component edges.
- */
+function simplifyWirePolyline(points: Point2D[]): Point2D[] {
+  if (points.length <= 2) return points;
+  const dedup: Point2D[] = [];
+  for (const pt of points) {
+    const prev = dedup[dedup.length - 1];
+    if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.25) {
+      dedup.push(pt);
+    }
+  }
+  if (dedup.length <= 2) return dedup;
+  const out: Point2D[] = [dedup[0]!];
+  for (let i = 1; i < dedup.length - 1; i++) {
+    const a = out[out.length - 1]!;
+    const b = dedup[i]!;
+    const c = dedup[i + 1]!;
+    const cross = Math.abs((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x));
+    if (cross > 0.1) out.push(b);
+  }
+  out.push(dedup[dedup.length - 1]!);
+  return out;
+}
+
 function findPortOnComponent(comp: ComponentInstance, portId: string): PortSpec | null {
-  // Check attached ports (from ComponentSpec or customSymbol)
-  const extra = (comp as ComponentInstance & { ports?: PortSpec[] }).ports;
-  if (Array.isArray(extra)) {
-    const found = extra.find((p) => p.id === portId);
-    if (found) return found;
-  }
-  if (comp.customSymbol?.ports) {
-    const foundCustom = comp.customSymbol.ports.find((p) => p.id === portId);
-    if (foundCustom) return foundCustom;
-  }
+  const ports = getComponentPorts(comp);
+  const found = ports.find((p) => p.id === portId);
+  if (found) return found;
   const lower = portId.toLowerCase();
   const w = comp.width;
   const h = comp.height;
-  if (lower === 'top' || lower === 'p' || lower === 'in' || lower === 'in1' || lower === '1') {
-    return { id: portId, designation: portId, type: 'pneumatic', x: w * 0.5, y: 0, direction: 'in' };
-  }
-  if (lower === 'bottom' || lower === 't' || lower === 'out' || lower === 'out1' || lower === 'r') {
-    return { id: portId, designation: portId, type: 'pneumatic', x: w * 0.5, y: h, direction: 'out' };
-  }
-  if (lower === 'left' || lower === 'a' || lower === 'in2' || lower === '2') {
-    return { id: portId, designation: portId, type: 'pneumatic', x: 0, y: h * 0.5, direction: 'in' };
-  }
-  if (lower === 'right' || lower === 'b' || lower === 'out2' || lower === '3') {
-    return { id: portId, designation: portId, type: 'pneumatic', x: w, y: h * 0.5, direction: 'out' };
-  }
   return { id: portId, designation: portId, type: 'pneumatic', x: w * 0.5, y: h * 0.5, direction: 'bidir' };
 }
 
@@ -739,11 +919,73 @@ function buildSegmentWithJump(
   ];
 }
 
+const SANS_FONT_STACK = '"Inter", "Liberation Sans", "Segoe UI", "DejaVu Sans", system-ui, -apple-system, sans-serif';
+const MONO_FONT_STACK = '"JetBrains Mono", "Liberation Mono", ui-monospace, "SFMono-Regular", Menlo, monospace';
+const DEFAULT_TEXT_MAX_WIDTH = 120;
+
+/** Deterministic glyph-width estimation for SVG/PDF text fitting when Canvas measureText is unavailable. */
+function estimateTextWidth(text: string, fontSize: number, bold: boolean): number {
+  let units = 0;
+  for (const ch of text) {
+    if (ch === ' ' || ch === '.' || ch === ',' || ch === ':' || ch === ';' || ch === '!' || ch === 'i' || ch === 'l' || ch === 'I') {
+      units += 0.30;
+    } else if (ch === '-' || ch === '_' || ch === '/' || ch === '(' || ch === ')' || ch === '[' || ch === ']') {
+      units += 0.38;
+    } else if (ch >= 'A' && ch <= 'Z') {
+      units += 0.68;
+    } else {
+      units += 0.56;
+    }
+  }
+  return units * fontSize * (bold ? 1.04 : 1.0);
+}
+
+/** Truncate a single line with a clean Unicode ellipsis so it never overflows its container. */
+function fitTextWithEllipsis(
+  text: string,
+  maxWidth: number,
+  measure: (candidate: string) => number,
+): string {
+  if (!text || maxWidth <= 1) return text;
+  if (measure(text) <= maxWidth) return text;
+  const chars = Array.from(text);
+  let lo = 0;
+  let hi = chars.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    const candidate = `${chars.slice(0, mid).join('').trimEnd()}…`;
+    if (measure(candidate) <= maxWidth) lo = mid;
+    else hi = mid - 1;
+  }
+  if (lo <= 0) return '…';
+  return `${chars.slice(0, lo).join('').trimEnd()}…`;
+}
+
+interface ParsedFontOrder {
+  fontSize: number;
+  bold: boolean;
+  estWidthMm: number;
+}
+
+function tryParseFontOrder(order: string): ParsedFontOrder | null {
+  const m = /^(\d+(?:\.\d+)?)px\s+(.+)$/.exec(order.trim());
+  if (!m) return null;
+  const fontSize = Number.parseFloat(m[1]!);
+  const bold = /^700\b/.test(m[2]!);
+  return { fontSize, bold, estWidthMm: 0 };
+}
+
+function formatCssFont(fontSize: number, bold: boolean, family = SANS_FONT_STACK): string {
+  const weight = bold ? 650 : 500;
+  return `${weight} ${Number(fontSize.toFixed(2))}px ${family}`;
+}
+
 function buildDrawingFramePrimitives(
   frame: DrawingFrame,
   theme: SchematicTheme,
   snapshot?: SimulationSnapshot,
   titleNote?: string,
+  pageMeta?: { pageNumber?: number; totalPages?: number },
 ): VectorPrimitive[] {
   const prims: VectorPrimitive[] = [];
   const w = frame.widthMm;
@@ -751,17 +993,17 @@ function buildDrawingFramePrimitives(
 
   if (!frame.showBorder) return prims;
 
-  const margin = 8;
+  const margin = 6;
   const innerX = margin;
   const innerY = margin;
   const innerW = w - margin * 2;
   const innerH = h - margin * 2;
-  const zoneStrip = 5.5;
+  const zoneStrip = 8.0;
 
-  // Outer paper border + inner ISO 5457 drawing border
+  // Outer paper border + inner ISO 5457 drawing border (refined architectural CAD line weights)
   prims.push(
-    vRect(2, 2, w - 4, h - 4, { stroke: theme.frameOuterStroke, fill: 'none', strokeWidth: 0.8 }),
-    vRect(innerX, innerY, innerW, innerH, { stroke: theme.frameStroke, fill: 'none', strokeWidth: 1.6 }),
+    vRect(2, 2, w - 4, h - 4, { stroke: theme.frameOuterStroke, fill: 'none', strokeWidth: 0.35 }),
+    vRect(innerX, innerY, innerW, innerH, { stroke: theme.frameStroke, fill: 'none', strokeWidth: 0.7 }),
   );
 
   // Row / Col grid dividers (ISO 5457 zone reference strips)
@@ -775,7 +1017,7 @@ function buildDrawingFramePrimitives(
 
     // Inner zone reference frame
     prims.push(
-      vRect(gridX, gridY, gridW, gridH, { stroke: theme.frameStroke, fill: 'none', strokeWidth: 0.9 }),
+      vRect(gridX, gridY, gridW, gridH, { stroke: theme.frameStroke, fill: 'none', strokeWidth: 0.45 }),
     );
 
     // Column dividers & numeric labels (1..cols)
@@ -783,26 +1025,26 @@ function buildDrawingFramePrimitives(
       const x = gridX + (gridW * c) / cols;
       if (c > 0 && c < cols) {
         prims.push(
-          vLine(x, innerY, x, gridY, { stroke: theme.frameStroke, strokeWidth: 0.75 }),
-          vLine(x, gridY + gridH, x, innerY + innerH, { stroke: theme.frameStroke, strokeWidth: 0.75 }),
+          vLine(x, innerY, x, gridY, { stroke: theme.frameStroke, strokeWidth: 0.35 }),
+          vLine(x, gridY + gridH, x, innerY + innerH, { stroke: theme.frameStroke, strokeWidth: 0.35 }),
         );
       }
       if (c < cols) {
         const cx = gridX + (gridW * (c + 0.5)) / cols;
         prims.push(
-          vText(cx, innerY + zoneStrip * 0.48, String(c + 1), {
-            fontSize: 4.4,
+          vText(cx, innerY + zoneStrip * 0.5, String(c + 1), {
+            fontSize: 3.8,
             align: 'center',
             baseline: 'middle',
-            color: theme.textSecondary,
-            bold: true,
+            color: theme.textMuted,
+            bold: false,
           }),
-          vText(cx, innerY + innerH - zoneStrip * 0.48, String(c + 1), {
-            fontSize: 4.4,
+          vText(cx, innerY + innerH - zoneStrip * 0.5, String(c + 1), {
+            fontSize: 3.8,
             align: 'center',
             baseline: 'middle',
-            color: theme.textSecondary,
-            bold: true,
+            color: theme.textMuted,
+            bold: false,
           }),
         );
       }
@@ -813,8 +1055,8 @@ function buildDrawingFramePrimitives(
       const y = gridY + (gridH * r) / rows;
       if (r > 0 && r < rows) {
         prims.push(
-          vLine(innerX, y, gridX, y, { stroke: theme.frameStroke, strokeWidth: 0.75 }),
-          vLine(gridX + gridW, y, innerX + innerW, y, { stroke: theme.frameStroke, strokeWidth: 0.75 }),
+          vLine(innerX, y, gridX, y, { stroke: theme.frameStroke, strokeWidth: 0.35 }),
+          vLine(gridX + gridW, y, innerX + innerW, y, { stroke: theme.frameStroke, strokeWidth: 0.35 }),
         );
       }
       if (r < rows) {
@@ -822,110 +1064,121 @@ function buildDrawingFramePrimitives(
         const letter = String.fromCharCode(65 + (r % 26));
         prims.push(
           vText(innerX + zoneStrip * 0.5, cy, letter, {
-            fontSize: 4.4,
+            fontSize: 3.8,
             align: 'center',
             baseline: 'middle',
-            color: theme.textSecondary,
-            bold: true,
+            color: theme.textMuted,
+            bold: false,
           }),
           vText(innerX + innerW - zoneStrip * 0.5, cy, letter, {
-            fontSize: 4.4,
+            fontSize: 3.8,
             align: 'center',
             baseline: 'middle',
-            color: theme.textSecondary,
-            bold: true,
+            color: theme.textMuted,
+            bold: false,
           }),
         );
       }
     }
   }
 
-  // Title Block (ISO 7200 style bottom-right)
+  // Title Block (ISO 7200 style bottom-right, clean cell-proportioned typography)
   if (frame.showTitleBlock) {
     const tb = frame.titleBlock;
-    const tbW = Math.min(160, innerW * 0.42);
-    const tbH = 32;
+    const tbW = Math.min(156, innerW * 0.44);
+    const tbH = 30;
     const tbX = innerX + innerW - tbW;
     const tbY = innerY + innerH - tbH;
+    const padX = 3.0;
 
     prims.push(
       vRect(tbX, tbY, tbW, tbH, {
         stroke: theme.frameStroke,
         fill: theme.frameFill,
-        strokeWidth: 1.3,
+        strokeWidth: 0.65,
       }),
-      // Horizontal dividers
-      vLine(tbX, tbY + 12, tbX + tbW, tbY + 12, { stroke: theme.frameStroke, strokeWidth: 0.85 }),
-      vLine(tbX, tbY + 20, tbX + tbW, tbY + 20, { stroke: theme.frameStroke, strokeWidth: 0.85 }),
-      vLine(tbX, tbY + 26, tbX + tbW, tbY + 26, { stroke: theme.frameStroke, strokeWidth: 0.75 }),
+      // Horizontal row dividers: title(0..10.5), subtitle(10.5..16.2), author/doc(16.2..22.4), meta(22.4..30)
+      vLine(tbX, tbY + 10.5, tbX + tbW, tbY + 10.5, { stroke: theme.frameStroke, strokeWidth: 0.4 }),
+      vLine(tbX, tbY + 16.2, tbX + tbW, tbY + 16.2, { stroke: theme.frameStroke, strokeWidth: 0.35 }),
+      vLine(tbX, tbY + 22.4, tbX + tbW, tbY + 22.4, { stroke: theme.frameStroke, strokeWidth: 0.35 }),
       // Vertical column dividers on metadata rows
-      vLine(tbX + tbW * 0.56, tbY + 20, tbX + tbW * 0.56, tbY + tbH, { stroke: theme.frameStroke, strokeWidth: 0.75 }),
-      vLine(tbX + tbW * 0.78, tbY + 20, tbX + tbW * 0.78, tbY + tbH, { stroke: theme.frameStroke, strokeWidth: 0.75 }),
+      vLine(tbX + tbW * 0.60, tbY + 16.2, tbX + tbW * 0.60, tbY + tbH, { stroke: theme.frameStroke, strokeWidth: 0.35 }),
+      vLine(tbX + tbW * 0.80, tbY + 16.2, tbX + tbW * 0.80, tbY + tbH, { stroke: theme.frameStroke, strokeWidth: 0.35 }),
       // Title text
-      vText(tbX + 3, tbY + 2.5, tb.title || 'Untitled Circuit', {
-        fontSize: 6.2,
+      vText(tbX + padX, tbY + 1.6, tb.title || 'Untitled Circuit', {
+        fontSize: 4.8,
         align: 'left',
         baseline: 'top',
         color: theme.textPrimary,
         bold: true,
+        maxWidth: tbW - padX * 2,
       }),
-      vText(tbX + 3, tbY + 9, tb.subtitle || tb.standard, {
-        fontSize: 4.3,
+      // Subtitle
+      vText(tbX + padX, tbY + 6.6, tb.subtitle || tb.standard, {
+        fontSize: 3.1,
         align: 'left',
         baseline: 'top',
         color: theme.textSecondary,
+        maxWidth: tbW - padX * 2,
       }),
       // Author / Company
-      vText(tbX + 3, tbY + 13.5, `${tb.author} • ${tb.company}`, {
-        fontSize: 4.1,
+      vText(tbX + padX, tbY + 11.2, [tb.author, tb.company].filter(Boolean).join(' • ') || 'FluidForge', {
+        fontSize: 3.0,
         align: 'left',
         baseline: 'top',
         color: theme.textSecondary,
+        maxWidth: tbW - padX * 2,
       }),
-      vText(tbX + 3, tbY + 17.2, `Doc: ${tb.documentNumber}`, {
-        fontSize: 4.0,
+      vText(tbX + padX, tbY + 14.1, `Doc: ${tb.documentNumber || 'FF-001'}`, {
+        fontSize: 2.9,
         align: 'left',
         baseline: 'top',
         color: theme.textMuted,
+        maxWidth: tbW - padX * 2,
       }),
-      // Date / Rev / Standard / Sheet
-      vText(tbX + 3, tbY + 21.2, `Date: ${tb.date}`, {
-        fontSize: 3.9,
+      // Date / Rev / Sheet
+      vText(tbX + padX, tbY + 17.3, `Date: ${tb.date}`, {
+        fontSize: 2.85,
         align: 'left',
         baseline: 'top',
         color: theme.textSecondary,
+        maxWidth: tbW * 0.58 - padX,
       }),
-      vText(tbX + tbW * 0.58, tbY + 21.2, `Rev: ${tb.revision}`, {
-        fontSize: 3.9,
+      vText(tbX + tbW * 0.60 + padX, tbY + 17.3, `Rev ${tb.revision || 'A'}`, {
+        fontSize: 2.85,
         align: 'left',
         baseline: 'top',
         color: theme.textSecondary,
+        maxWidth: tbW * 0.20 - padX,
       }),
-      vText(tbX + tbW * 0.8, tbY + 21.2, 'Sheet 1/1', {
-        fontSize: 3.9,
+      vText(tbX + tbW * 0.80 + padX, tbY + 17.3, `${pageMeta?.pageNumber ?? 1}/${pageMeta?.totalPages ?? 1}`, {
+        fontSize: 2.85,
         align: 'left',
         baseline: 'top',
         color: theme.textSecondary,
+        maxWidth: tbW * 0.20 - padX,
       }),
-      vText(tbX + 3, tbY + 27.2, `Std: ${tb.standard}`, {
-        fontSize: 3.7,
+      vText(tbX + padX, tbY + 23.4, `Std: ${tb.standard}`, {
+        fontSize: 2.85,
         align: 'left',
         baseline: 'top',
         color: theme.textMuted,
+        maxWidth: tbW * 0.78 - padX * 1.5,
       }),
     );
 
-    // Live simulation time / note in bottom strip
+    // Live simulation time / note in bottom-right cell
     const statusRight = snapshot
-      ? `t = ${snapshot.timeS.toFixed(2)} s (${snapshot.running ? 'RUN' : 'STOP'})`
-      : titleNote ?? 'Edit Mode';
+      ? `t=${snapshot.timeS.toFixed(2)}s ${snapshot.running ? 'RUN' : 'EDIT'}`
+      : titleNote ?? 'EDIT';
     prims.push(
-      vText(tbX + tbW - 3, tbY + 27.2, statusRight, {
-        fontSize: 3.9,
+      vText(tbX + tbW - padX, tbY + 23.4, statusRight, {
+        fontSize: 2.85,
         align: 'right',
         baseline: 'top',
         color: snapshot?.running ? theme.digitalActive : theme.textSecondary,
         bold: Boolean(snapshot?.running),
+        maxWidth: tbW * 0.20 - padX,
       }),
     );
   }
@@ -977,10 +1230,14 @@ function computeWireColor(
   } else if (wire.domain === 'electric') {
     const v = wireState?.voltageV;
     const en = wireState?.energized ?? false;
-    color = wire.wireColor ?? getVoltageColor(v, en, theme);
-    if (v !== undefined && v >= 18) color = theme.elec24V;
-    else if (v !== undefined && v <= 0.5 && en) color = theme.elec0V;
-    else if (!en && !wireState) color = wire.wireColor ?? theme.elecWire;
+    if (wireState) {
+      if (v !== undefined && v >= 18) color = theme.elec24V;
+      else if (v !== undefined && Math.abs(v) > 0.8) color = en ? theme.elecSignal : theme.elecWire;
+      else if (v !== undefined && v <= 0.5 && en) color = theme.elec0V;
+      else color = theme.elecWire;
+    } else {
+      color = wire.wireColor ?? theme.elecWire;
+    }
     sw = 1.45;
     if (wire.lineStyle === 'signal') {
       dash = [3.5, 2];
@@ -1029,7 +1286,12 @@ export function buildPagePrimitives(
   const showFlowArrows = options.showFlowArrows ?? true;
 
   // 1) Drawing frame & title block
-  primitives.push(...buildDrawingFramePrimitives(page.drawingFrame, theme, snapshot, options.titleBlockNote));
+  primitives.push(
+    ...buildDrawingFramePrimitives(page.drawingFrame, theme, snapshot, options.titleBlockNote, {
+      pageNumber: page.pageNumber,
+      totalPages: options.totalPages ?? page.pageNumber,
+    }),
+  );
 
   // 2) Optional background CAD grid (10mm minor, 50mm major)
   if (showGrid) {
@@ -1199,17 +1461,55 @@ export function buildPagePrimitives(
       );
     }
 
-    // Wire label if present
-    if (wire.label && pts.length >= 2) {
-      const mid = pts[Math.floor(pts.length / 2)]!;
-      primitives.push(
-        vText(mid.x + 2, mid.y - 3, wire.label, {
-          fontSize: 5.2,
-          align: 'left',
-          baseline: 'bottom',
-          color: theme.textSecondary,
-        }),
-      );
+    // Wire label if present — shown only when explicitly requested (keeps schematic drawings clean like FluidSIM)
+    if (options.showWireLabels === true && wire.label && pts.length >= 2) {
+      let bestSegLen = 0;
+      let bestA = pts[0]!;
+      let bestB = pts[1]!;
+      let bestIsHoriz = false;
+      for (let s = 0; s < pts.length - 1; s++) {
+        const a = pts[s]!;
+        const b = pts[s + 1]!;
+        const horiz = Math.abs(a.y - b.y) < 0.5;
+        const len = Math.hypot(b.x - a.x, b.y - a.y) * (horiz ? 1.35 : 1.0);
+        if (len > bestSegLen) {
+          bestSegLen = len;
+          bestA = a;
+          bestB = b;
+          bestIsHoriz = horiz;
+        }
+      }
+      if (bestSegLen >= 24) {
+        const mx = (bestA.x + bestB.x) * 0.5;
+        const my = (bestA.y + bestB.y) * 0.5;
+        if (bestIsHoriz) {
+          primitives.push({
+            kind: 'text',
+            x: mx,
+            y: my - 1.8,
+            text: wire.label,
+            fontSize: 3.5,
+            align: 'center',
+            baseline: 'bottom',
+            color: theme.textSecondary,
+            maxWidth: Math.min(42, bestSegLen - 4),
+            halo: true,
+          });
+        } else {
+          primitives.push({
+            kind: 'text',
+            x: mx + 2.2,
+            y: my,
+            text: wire.label,
+            fontSize: 3.5,
+            align: 'left',
+            baseline: 'middle',
+            color: theme.textSecondary,
+            maxWidth: Math.min(36, bestSegLen - 4),
+            halo: true,
+          });
+        }
+      }
     }
   }
 
@@ -1308,32 +1608,40 @@ export function buildPagePrimitives(
       }
     }
 
-    // Designation label
+    // Designation label (proportional ISO 81346 engineering typography with crisp halo)
     if (showLabels && comp.designation) {
-      primitives.push(
-        vText(comp.x + comp.width / 2, comp.y + comp.height + 3.5, comp.designation, {
-          fontSize: 6.4,
-          align: 'center',
-          baseline: 'top',
-          color: theme.textPrimary,
-          bold: true,
-        }),
-      );
+      primitives.push({
+        kind: 'text',
+        x: comp.x + comp.width / 2,
+        y: comp.y + comp.height + 2.2,
+        text: comp.designation,
+        fontSize: 5.0,
+        align: 'center',
+        baseline: 'top',
+        color: theme.textPrimary,
+        bold: true,
+        maxWidth: Math.max(26, comp.width * 1.65),
+        halo: true,
+      });
     }
 
     // Live value overlay
     if (showValues && compState) {
       const valLine = buildLiveValueOverlay(comp, compState);
       if (valLine) {
-        primitives.push(
-          vText(comp.x + comp.width / 2, comp.y - 2.5, valLine, {
-            fontSize: 5.6,
-            align: 'center',
-            baseline: 'bottom',
-            color: theme.wireWorking,
-            bold: true,
-          }),
-        );
+        primitives.push({
+          kind: 'text',
+          x: comp.x + comp.width / 2,
+          y: comp.y - 2.0,
+          text: valLine,
+          fontSize: 4.4,
+          align: 'center',
+          baseline: 'bottom',
+          color: theme.wireWorking,
+          bold: true,
+          maxWidth: Math.max(26, comp.width * 1.65),
+          halo: true,
+        });
       }
     }
 
@@ -1373,23 +1681,33 @@ function buildLiveValueOverlay(
   comp: ComponentInstance,
   state: ComponentRuntimeState,
 ): string | null {
-  if (comp.typeId === 'pneu.manometer' || comp.typeId === 'hyd.manometer') {
-    return null; // Already shown on dial
+  // Cylinders, manometers, and FRL units already draw their primary live metric inside the symbol
+  if (comp.cylinderConfig || comp.typeId === 'pneu.manometer' || comp.typeId === 'hyd.manometer') {
+    return null;
+  }
+  if (comp.typeId === 'pneu.frl_unit' || comp.typeId === 'pneu.frl_simplified') {
+    return null;
+  }
+  if (state.vacuumBar !== undefined && Number.isFinite(state.vacuumBar)) {
+    return formatMeasurement(state.vacuumBar, 'bar', 2);
+  }
+  if (state.pressureBar !== undefined && Number.isFinite(state.pressureBar)) {
+    return formatMeasurement(state.pressureBar, 'bar', 1);
+  }
+  if (state.rpm !== undefined && Number.isFinite(state.rpm) && Math.abs(state.rpm) > 0.1) {
+    return `${Math.round(state.rpm)} rpm`;
   }
   if (state.voltageV !== undefined && Number.isFinite(state.voltageV)) {
     return formatMeasurement(state.voltageV, 'V', 1);
   }
-  if (state.pressureBar !== undefined && Number.isFinite(state.pressureBar)) {
-    return formatMeasurement(state.pressureBar, 'bar', 1);
+  if (state.currentA !== undefined && Number.isFinite(state.currentA) && Math.abs(state.currentA) > 1e-4) {
+    return `${(state.currentA * 1000).toFixed(0)} mA`;
   }
   if (state.positionMm !== undefined && Number.isFinite(state.positionMm)) {
     return formatMeasurement(state.positionMm, 'mm', 1);
   }
   if (state.count !== undefined && Number.isFinite(state.count)) {
     return `n=${Math.round(state.count)}`;
-  }
-  if (state.rpm !== undefined && Number.isFinite(state.rpm) && Math.abs(state.rpm) > 0.1) {
-    return `${Math.round(state.rpm)} rpm`;
   }
   return null;
 }

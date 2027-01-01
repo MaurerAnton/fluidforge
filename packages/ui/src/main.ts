@@ -1,11 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // FluidForge Studio — Full Interactive Multi-Domain CAD & Real-Time Engineering Simulator Application.
 
+import '@fontsource/inter/400.css';
+import '@fontsource/inter/500.css';
+import '@fontsource/inter/600.css';
+import '@fontsource/inter/700.css';
+import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/jetbrains-mono/600.css';
+
 import type {
   CircuitPage,
+  ComponentInstance,
   ComponentSpec,
   Domain,
   FluidForgeProject,
+  Point2D,
   SimulationSnapshot,
 } from '../../core/src/types.ts';
 import {
@@ -14,6 +23,7 @@ import {
   createEmptyPage,
   createEmptyProject,
   deserializeProject,
+  fitDrawingFrameToContent,
   HistoryManager,
   searchCatalog,
   serializeProject,
@@ -87,16 +97,23 @@ class FluidForgeApp {
   private snapGridMm = 2;
   private showValues = true;
   private dockCollapsed = false;
+  private dockHeightPx = 195;
+  private showSidebars = true;
   private activeDomainFilter: Domain | 'all' = 'all';
   private paletteQuery = '';
   private selectedComponentId: string | null = null;
   private selectedWireId: string | null = null;
+  private contextMenuEl: HTMLElement | null = null;
 
   private canvasController!: SchematicCanvasController;
   private dockController!: WorkbenchDockController;
 
   // Dynamic DOM references
+  private shellEl!: HTMLElement;
+  private workbenchEl!: HTMLElement;
   private pageTabsEl!: HTMLElement;
+  private canvasBannerTitleEl!: HTMLElement;
+  private quickEditEl!: HTMLElement;
   private paletteListEl!: HTMLElement;
   private inspectorBodyEl!: HTMLElement;
   private dockEl!: HTMLElement;
@@ -118,7 +135,10 @@ class FluidForgeApp {
 
     this.buildLayout();
     this.refreshAllUi();
-    this.canvasController.zoomFit();
+    requestAnimationFrame(() => {
+      this.canvasController.zoomContent();
+      this.updateZoomHud();
+    });
     this.bindKeyboardShortcuts();
     this.bindDesktopMenu();
   }
@@ -154,7 +174,10 @@ class FluidForgeApp {
     this.snapshot = null;
     this.canvasController.setSelectedComponentId(null);
     this.refreshAllUi();
-    this.canvasController.zoomFit();
+    requestAnimationFrame(() => {
+      this.canvasController.zoomContent();
+      this.updateZoomHud();
+    });
     this.setStatus(statusMsg);
   }
 
@@ -165,11 +188,12 @@ class FluidForgeApp {
   private buildLayout(): void {
     this.root.innerHTML = '';
     const shell = el('div', { class: 'ff-shell' });
+    this.shellEl = shell;
 
-    // === 1. TOP RIBBON TOOLBAR ===
+    // === 1. TOP RIBBON TOOLBAR (Ultra-compact FluidSIM-class single-row ribbon) ===
     const topbar = el('header', { class: 'ff-topbar' });
     topbar.append(
-      el('div', { class: 'ff-brand' }, ['FluidForge', el('span', { class: 'ff-brand-badge' }, ['FOSS AGPL-3.0'])])
+      el('div', { class: 'ff-brand' }, ['FluidForge', el('span', { class: 'ff-brand-badge', title: 'GNU Affero General Public License v3.0 only' }, ['AGPL-3.0'])])
     );
 
     // File group
@@ -178,7 +202,7 @@ class FluidForgeApp {
       this.makeButton('New', () => this.loadNewProject(createEmptyProject({ name: 'New Project' }), 'Created new blank project'), 'btn-new'),
       this.makeButton('Examples', () => this.openExamplesModal(), 'btn-examples', 'primary'),
       this.makeButton('Import', () => this.triggerFileImport(), 'btn-import'),
-      this.makeButton('Save .ffprj', () => this.downloadText(`${this.safeFileName()}.ffprj`, serializeProject(this.project), 'application/json'), 'btn-save')
+      this.makeButton('Save', () => this.downloadText(`${this.safeFileName()}.ffprj`, serializeProject(this.project), 'application/json'), 'btn-save')
     );
 
     // Export dropdown button
@@ -200,13 +224,16 @@ class FluidForgeApp {
 
     // Edit & CAD tool group
     const toolGrp = el('div', { class: 'ff-toolbar-group' });
-    const undoBtn = this.makeButton('Undo', () => this.doUndo(), 'btn-undo');
-    const redoBtn = this.makeButton('Redo', () => this.doRedo(), 'btn-redo');
+    const undoBtn = this.makeButton('↶', () => this.doUndo(), 'btn-undo');
+    undoBtn.title = 'Undo (Ctrl+Z)';
+    const redoBtn = this.makeButton('↷', () => this.doRedo(), 'btn-redo');
+    redoBtn.title = 'Redo (Ctrl+Y)';
     const selBtn = this.makeButton('Select', () => this.setTool('select'), 'btn-tool-select', 'active');
     const wireBtn = this.makeButton('Wire', () => this.setTool('wire'), 'btn-tool-wire');
     const panBtn = this.makeButton('Pan', () => this.setTool('pan'), 'btn-tool-pan');
-    const rotBtn = this.makeButton('Rotate 90°', () => this.rotateSelected(), 'btn-rotate');
-    const mirBtn = this.makeButton('Mirror H', () => this.mirrorSelected(), 'btn-mirror');
+    const rotBtn = this.makeButton('Rotate', () => this.rotateSelected(), 'btn-rotate');
+    rotBtn.title = 'Rotate 90° (R)';
+    const mirBtn = this.makeButton('Flip H', () => this.mirrorSelected(), 'btn-mirror');
     const alignLBtn = this.makeButton('Align L', () => this.canvasController.alignSelected('left'), 'btn-align-left');
     const alignTBtn = this.makeButton('Align T', () => this.canvasController.alignSelected('top'), 'btn-align-top');
     const annotSel = el('select', { class: 'ff-select', 'data-testid': 'select-annotate', title: 'Add graphical annotation' }, [
@@ -229,24 +256,34 @@ class FluidForgeApp {
 
     // Simulation transport group
     const simGrp = el('div', { class: 'ff-toolbar-group' });
-    simGrp.append(
-      this.makeButton('▶ Play', () => this.startSimulation(), 'btn-sim-play', 'success'),
-      this.makeButton('⏸ Pause', () => this.pauseSimulation(), 'btn-sim-pause'),
-      this.makeButton('■ Stop', () => this.stopSimulation(true), 'btn-sim-stop', 'danger'),
-      this.makeButton('⏭ Step', () => this.singleStep(), 'btn-sim-step'),
-      this.makeButton('⏩ Next State', () => this.stepUntilStateChange(), 'btn-sim-next-state')
-    );
+    const playBtn = this.makeButton('▶ Play', () => this.startSimulation(), 'btn-sim-play', 'success');
+    const pauseBtn = this.makeButton('⏸', () => this.pauseSimulation(), 'btn-sim-pause');
+    pauseBtn.title = 'Pause (F9)';
+    const stopBtn = this.makeButton('■', () => this.stopSimulation(true), 'btn-sim-stop', 'danger');
+    stopBtn.title = 'Stop (F5)';
+    const stepBtn = this.makeButton('Step', () => this.singleStep(), 'btn-sim-step');
+    stepBtn.title = 'Single step (F10)';
+    const nextStateBtn = this.makeButton('Next State', () => this.stepUntilStateChange(), 'btn-sim-next-state');
+    simGrp.append(playBtn, pauseBtn, stopBtn, stepBtn, nextStateBtn);
     topbar.append(simGrp);
 
     // View & Theme group
     const viewGrp = el('div', { class: 'ff-toolbar-group' });
-    viewGrp.append(
-      this.makeButton('Fit', () => { this.canvasController.zoomFit(); this.updateZoomHud(); }, 'btn-zoom-fit'),
-      this.makeButton('Grid', () => { this.showGrid = !this.showGrid; this.canvasController.render(); }, 'btn-grid'),
-      this.makeButton('Values', () => { this.showValues = !this.showValues; this.canvasController.render(); }, 'btn-values'),
-      this.makeButton('Layers', () => this.openLayersModal(), 'btn-layers'),
-      this.makeButton('Theme', () => this.toggleTheme(), 'btn-theme')
-    );
+    const fitBtn = this.makeButton('Fit', () => { this.canvasController.zoomFit(); this.updateZoomHud(); }, 'btn-zoom-fit');
+    fitBtn.title = 'Fit sheet to view (F)';
+    const gridBtn = this.makeButton('Grid', () => { this.showGrid = !this.showGrid; gridBtn.classList.toggle('active', this.showGrid); this.canvasController.render(); }, 'btn-grid', 'active');
+    const valBtn = this.makeButton('Values', () => { this.showValues = !this.showValues; valBtn.classList.toggle('active', this.showValues); this.canvasController.render(); }, 'btn-values', 'active');
+    const layersBtn = this.makeButton('Layers', () => this.openLayersModal(), 'btn-layers');
+    const panelsBtn = this.makeButton('Panels', () => {
+      this.showSidebars = !this.showSidebars;
+      this.workbenchEl.classList.toggle('hide-sidebars', !this.showSidebars);
+      panelsBtn.classList.toggle('active', !this.showSidebars);
+      this.refreshInspector();
+      setTimeout(() => { this.canvasController.zoomContent(); this.updateZoomHud(); }, 30);
+    }, 'btn-toggle-panels');
+    panelsBtn.title = 'Toggle side panels for full-canvas workspace (B)';
+    const themeBtn = this.makeButton('Dark', () => this.toggleTheme(), 'btn-theme');
+    viewGrp.append(fitBtn, gridBtn, valBtn, layersBtn, panelsBtn, themeBtn);
     topbar.append(viewGrp);
     shell.append(topbar);
 
@@ -262,6 +299,7 @@ class FluidForgeApp {
 
     // === 3. MAIN 3-COLUMN WORKBENCH ===
     const workbench = el('div', { class: 'ff-workbench' });
+    this.workbenchEl = workbench;
 
     // 3a. Left Component Library Palette
     const sidebar = el('aside', { class: 'ff-sidebar' });
@@ -302,18 +340,55 @@ class FluidForgeApp {
     this.paletteListEl = el('div', { class: 'ff-palette-list' });
     sidebar.append(searchBox, this.paletteListEl);
 
-    // 3b. Center Schematic Canvas + Bottom Dock
+    // 3b. Center Schematic Canvas + Resizable Bottom Dock
     const center = el('main', { class: 'ff-center' });
     const canvasWrap = el('div', { class: 'ff-canvas-wrap' });
     const canvas = el('canvas', { class: 'ff-canvas' });
+    const banner = el('div', { class: 'ff-canvas-banner' });
+    this.canvasBannerTitleEl = el('span', {}, ['—']);
+    banner.append(this.canvasBannerTitleEl);
+    this.quickEditEl = el('div', {
+      class: 'ff-canvas-banner',
+      style: 'left:auto;right:10px;top:8px;pointer-events:auto;display:none;gap:4px;padding:3px 7px;',
+      'data-testid': 'canvas-quick-edit',
+    });
+
     const hud = el('div', { class: 'ff-canvas-hud' });
     const zoomOutBtn = this.makeButton('−', () => { this.canvasController.zoomBy(1 / 1.2); this.updateZoomHud(); });
-    this.zoomLabelEl = el('span', {}, ['100%']);
+    zoomOutBtn.title = 'Zoom Out';
+    this.zoomLabelEl = el('button', { class: 'ff-btn', style: 'min-height:22px;padding:1px 6px;font-family:var(--font-mono);font-size:11px;', title: 'Click to reset zoom to 100%' }, ['100%']);
+    this.zoomLabelEl.addEventListener('click', () => { this.canvasController.setZoom100(); this.updateZoomHud(); });
     const zoomInBtn = this.makeButton('+', () => { this.canvasController.zoomBy(1.2); this.updateZoomHud(); });
-    hud.append(zoomOutBtn, this.zoomLabelEl, zoomInBtn);
-    canvasWrap.append(canvas, hud);
+    zoomInBtn.title = 'Zoom In';
+    const zoomSelBtn = this.makeButton('Sel', () => { this.canvasController.zoomToSelection(); this.updateZoomHud(); }, 'btn-zoom-sel');
+    zoomSelBtn.title = 'Zoom to Selection (F2)';
+    hud.append(zoomOutBtn, this.zoomLabelEl, zoomInBtn, zoomSelBtn);
+    canvasWrap.append(canvas, banner, this.quickEditEl, hud);
 
     this.dockEl = el('section', { class: 'ff-dock' });
+    const resizer = el('div', { class: 'ff-dock-resizer', title: 'Drag to resize bottom workbench dock' });
+    resizer.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      if (this.dockCollapsed) {
+        this.dockCollapsed = false;
+        this.dockEl.classList.remove('collapsed');
+      }
+      const startY = ev.clientY;
+      const startH = this.dockHeightPx;
+      const onMove = (me: PointerEvent): void => {
+        const nextH = Math.max(90, Math.min(window.innerHeight * 0.62, startH + (startY - me.clientY)));
+        this.dockHeightPx = nextH;
+        this.shellEl.style.setProperty('--dock-h', `${Math.round(nextH)}px`);
+        this.canvasController.render();
+      };
+      const onUp = (): void => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    });
+
     const dockHeader = el('div', { class: 'ff-dock-tabs' });
     const tabList = el('div', { class: 'ff-dock-tab-list' });
     const dockTabs: Array<{ id: DockTabId; label: string }> = [
@@ -341,9 +416,10 @@ class FluidForgeApp {
       collapseBtn.textContent = this.dockCollapsed ? '▴' : '▾';
       setTimeout(() => this.canvasController.render(), 40);
     });
+    collapseBtn.title = 'Collapse / Expand bottom dock';
     dockHeader.append(tabList, collapseBtn);
     this.dockBodyEl = el('div', { class: 'ff-dock-body' });
-    this.dockEl.append(dockHeader, this.dockBodyEl);
+    this.dockEl.append(resizer, dockHeader, this.dockBodyEl);
 
     center.append(canvasWrap, this.dockEl);
 
@@ -393,6 +469,8 @@ class FluidForgeApp {
         }
       },
       onStatusText: (msg) => this.setStatus(msg),
+      onContextMenu: (screen, world, comp) => this.openContextMenu(screen, world, comp),
+      onViewChanged: () => this.updateZoomHud(),
     });
   }
 
@@ -424,6 +502,10 @@ class FluidForgeApp {
   }
 
   private refreshAllUi(): void {
+    if (this.canvasBannerTitleEl) {
+      const p = this.getActivePage();
+      this.canvasBannerTitleEl.textContent = `${p.pageNumber}. ${p.name} — ${this.project.name}`;
+    }
     this.renderPageTabs();
     this.renderPalette();
     this.refreshInspector();
@@ -445,7 +527,10 @@ class FluidForgeApp {
         this.rebuildEngine();
         this.canvasController.setSelectedComponentId(null);
         this.refreshAllUi();
-        this.canvasController.zoomFit();
+        requestAnimationFrame(() => {
+          this.canvasController.zoomContent();
+          this.updateZoomHud();
+        });
       });
       this.pageTabsEl.append(btn);
     }
@@ -513,10 +598,98 @@ class FluidForgeApp {
       ? (page.components.find((c) => c.id === this.selectedComponentId) ?? null)
       : null;
     const rt = comp ? this.snapshot?.components[comp.id] : undefined;
+    this.renderQuickEditBar(comp);
     renderInspectorPanel(this.inspectorBodyEl, this.project, page, comp, rt, {
       onMutateProject: (label, fn) => this.mutateProject(label, fn),
       onDeleteComponent: (id) => this.deleteComponent(id),
     });
+  }
+
+  private renderQuickEditBar(comp: ComponentInstance | null): void {
+    if (!this.quickEditEl) return;
+    if (!comp || this.simRunning || this.simPaused || this.showSidebars) {
+      this.quickEditEl.style.display = 'none';
+      this.quickEditEl.innerHTML = '';
+      return;
+    }
+    this.quickEditEl.style.display = 'flex';
+    this.quickEditEl.innerHTML = '';
+    const pageId = this.getActivePage().id;
+    const compId = comp.id;
+
+    const desigInp = el('input', {
+      class: 'ff-input',
+      type: 'text',
+      value: comp.designation,
+      style: 'width:78px;min-height:24px;padding:1px 5px;font-weight:600;',
+      title: 'Edit designation directly on canvas',
+      'data-testid': 'quick-designation',
+    });
+    const commitDesig = (): void => {
+      const v = desigInp.value.trim();
+      if (v && v !== comp.designation) {
+        this.mutateProject('Edit designation', (proj) => {
+          const c = proj.pages.find((p) => p.id === pageId)?.components.find((x) => x.id === compId);
+          if (c) c.designation = v;
+        });
+      }
+    };
+    desigInp.addEventListener('blur', commitDesig);
+    desigInp.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') { commitDesig(); desigInp.blur(); }
+    });
+
+    const xInp = el('input', {
+      class: 'ff-input',
+      type: 'number',
+      value: String(Math.round(comp.x)),
+      style: 'width:52px;min-height:24px;padding:1px 4px;font-family:var(--font-mono);font-size:11px;',
+      title: 'X position (mm)',
+    });
+    const yInp = el('input', {
+      class: 'ff-input',
+      type: 'number',
+      value: String(Math.round(comp.y)),
+      style: 'width:52px;min-height:24px;padding:1px 4px;font-family:var(--font-mono);font-size:11px;',
+      title: 'Y position (mm)',
+    });
+    const commitPos = (): void => {
+      const nx = Number(xInp.value);
+      const ny = Number(yInp.value);
+      if (Number.isFinite(nx) && Number.isFinite(ny) && (nx !== comp.x || ny !== comp.y)) {
+        this.mutateProject('Move component', (proj) => {
+          const p = proj.pages.find((pg) => pg.id === pageId);
+          const c = p?.components.find((x) => x.id === compId);
+          if (p && c) {
+            c.x = nx;
+            c.y = ny;
+            for (const w of p.wires) {
+              if (w.from.componentId === c.id || w.to.componentId === c.id) w.waypoints = [];
+            }
+          }
+        });
+      }
+    };
+    xInp.addEventListener('change', commitPos);
+    yInp.addEventListener('change', commitPos);
+
+    const rotBtn = el('button', { class: 'ff-btn', style: 'min-height:24px;padding:1px 6px;font-size:11px;', title: 'Rotate 90° (R)' }, ['↻']);
+    rotBtn.addEventListener('click', () => this.rotateSelected());
+    const flipBtn = el('button', { class: 'ff-btn', style: 'min-height:24px;padding:1px 6px;font-size:11px;', title: 'Flip Horizontal (H)' }, ['⇄']);
+    flipBtn.addEventListener('click', () => this.mirrorSelected());
+    const delBtn = el('button', { class: 'ff-btn danger', style: 'min-height:24px;padding:1px 6px;font-size:11px;', title: 'Delete (Del)' }, ['×']);
+    delBtn.addEventListener('click', () => this.deleteSelection());
+
+    this.quickEditEl.append(
+      desigInp,
+      el('span', { style: 'font-size:10.5px;color:var(--text-muted);font-family:var(--font-mono);' }, ['X']),
+      xInp,
+      el('span', { style: 'font-size:10.5px;color:var(--text-muted);font-family:var(--font-mono);' }, ['Y']),
+      yInp,
+      rotBtn,
+      flipBtn,
+      delBtn
+    );
   }
 
   private refreshDock(): void {
@@ -854,6 +1027,8 @@ class FluidForgeApp {
   private toggleTheme(): void {
     this.darkTheme = !this.darkTheme;
     document.body.setAttribute('data-theme', this.darkTheme ? 'dark' : 'light');
+    const tBtn = this.root.querySelector('[data-testid="btn-theme"]') as HTMLButtonElement | null;
+    if (tBtn) tBtn.textContent = this.darkTheme ? 'Light' : 'Dark';
     this.canvasController.render();
     this.refreshDock();
   }
@@ -981,26 +1156,145 @@ class FluidForgeApp {
     document.body.append(backdrop);
   }
 
+  private openContextMenu(screen: Point2D, world: Point2D, comp: ComponentInstance | null): void {
+    this.contextMenuEl?.remove();
+    const page = this.getActivePage();
+    const selectedCount = this.canvasController.getSelectedComponentIds().length;
+
+    const menu = el('div', { class: 'ff-context-menu', 'data-testid': 'canvas-context-menu' });
+    const close = (): void => { menu.remove(); this.contextMenuEl = null; };
+    const addItem = (label: string, shortcut: string, action: () => void, dangerous = false): void => {
+      const btn = el('button', { class: `ff-context-item${dangerous ? ' danger' : ''}`, type: 'button' }, [
+        el('span', {}, [label]),
+        el('span', { style: 'font-size:10.5px;color:var(--text-muted);font-family:var(--font-mono);' }, [shortcut]),
+      ]);
+      btn.addEventListener('click', () => { close(); action(); });
+      menu.append(btn);
+    };
+    const addSep = (): void => { menu.append(el('div', { class: 'ff-context-sep' })); };
+
+    if (comp) {
+      addItem('Zoom to Selection', 'F2', () => { this.canvasController.zoomToSelection(); this.updateZoomHud(); });
+      addItem('Rotate 90°', 'R', () => this.rotateSelected());
+      addItem('Flip Horizontal', 'H', () => this.mirrorSelected());
+      addItem('Flip Vertical', 'V', () => this.mirrorSelectedVertical());
+      addSep();
+      if (selectedCount >= 2) {
+        addItem('Align Left', 'L', () => this.canvasController.alignSelected('left'));
+        addItem('Align Top', 'T', () => this.canvasController.alignSelected('top'));
+        addSep();
+      }
+      addItem(selectedCount > 1 ? `Delete ${selectedCount} Components` : `Delete ${comp.designation}`, 'Del', () => this.deleteSelection(), true);
+    } else {
+      addItem('Add Text Note...', 'Annot', () => this.addAnnotation('text'));
+      addItem('Add Rectangle Box', '', () => this.addAnnotation('rect'));
+      addItem('Add Dimension Callout', '', () => this.addAnnotation('dimension'));
+      addSep();
+      addItem('Place Component at Cursor', '', () => {
+        const x = Math.round(world.x / this.snapGridMm) * this.snapGridMm;
+        const y = Math.round(world.y / this.snapGridMm) * this.snapGridMm;
+        this.pageTabsEl.scrollIntoView({ block: 'nearest' });
+        this.setStatus(`Click a component in the left palette and click canvas to place near (${x}, ${y}) mm.`);
+      });
+      addItem('Fit Sheet to Window', 'F', () => { this.canvasController.zoomFit(); this.updateZoomHud(); });
+      addItem('Reset Zoom 100%', '0', () => { this.canvasController.setZoom100(); this.updateZoomHud(); });
+      addSep();
+      addItem('Fit Frame to Content', '', () => {
+        this.mutateProject('Fit frame to content', (proj) => {
+          const p = proj.pages.find((x) => x.id === page.id);
+          if (p) p.drawingFrame = fitDrawingFrameToContent(p);
+        });
+      });
+      addItem('Toggle Side Panels', 'B', () => { this.setStatus('Use Panels button in ribbon to toggle sidebars.'); });
+    }
+
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    menu.style.left = `${Math.min(screen.x, vw - 200)}px`;
+    menu.style.top = `${Math.min(screen.y, vh - 260)}px`;
+    document.body.append(menu);
+    this.contextMenuEl = menu;
+
+    const dismiss = (ev: Event): void => {
+      if (!menu.contains(ev.target as Node)) {
+        document.removeEventListener('pointerdown', dismiss, true);
+        close();
+      }
+    };
+    setTimeout(() => document.addEventListener('pointerdown', dismiss, true), 0);
+  }
+
+  private mirrorSelectedVertical(): void {
+    if (!this.selectedComponentId) return;
+    const id = this.selectedComponentId;
+    const pageId = this.getActivePage().id;
+    this.mutateProject('Flip component vertically', (proj) => {
+      const c = proj.pages.find((p) => p.id === pageId)?.components.find((x) => x.id === id);
+      if (c) c.mirrorY = !c.mirrorY;
+    });
+  }
+
   private bindKeyboardShortcuts(): void {
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (ctrl && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         this.doUndo();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+      } else if (ctrl && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         this.doRedo();
+      } else if (ctrl && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        this.selectAllComponents();
+      } else if (ctrl && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        this.downloadText(`${this.safeFileName()}.ffprj`, serializeProject(this.project), 'application/json');
+        this.setStatus('Project saved.');
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         if (!this.simRunning) {
           e.preventDefault();
           this.deleteSelection();
         }
-      } else if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey) {
+      } else if (e.key.toLowerCase() === 'r' && !ctrl) {
         this.rotateSelected();
+      } else if (e.key.toLowerCase() === 'h' && !ctrl) {
+        this.mirrorSelected();
+      } else if (e.key.toLowerCase() === 'v' && !ctrl) {
+        this.mirrorSelectedVertical();
+      } else if (e.key.toLowerCase() === 'f' && !ctrl && !e.shiftKey) {
+        this.canvasController.zoomFit();
+        this.updateZoomHud();
+      } else if (e.key === 'F2') {
+        e.preventDefault();
+        this.canvasController.zoomToSelection();
+        this.updateZoomHud();
+      } else if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        this.canvasController.zoomBy(1.2);
+        this.updateZoomHud();
+      } else if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        this.canvasController.zoomBy(1 / 1.2);
+        this.updateZoomHud();
+      } else if (e.key === '0') {
+        e.preventDefault();
+        this.canvasController.setZoom100();
+        this.updateZoomHud();
+      } else if (e.key.toLowerCase() === 'b' && !ctrl) {
+        const pBtn = this.root.querySelector('[data-testid="btn-toggle-panels"]') as HTMLButtonElement | null;
+        pBtn?.click();
+      } else if (e.key.toLowerCase() === 'w' && !ctrl) {
+        this.setTool('wire');
+      } else if (e.key.toLowerCase() === 'p' && !ctrl) {
+        this.setTool('pan');
       } else if (e.key === 'Escape') {
+        this.contextMenuEl?.remove();
+        this.contextMenuEl = null;
+        this.canvasController.cancelTransientState();
         this.setTool('select');
       } else if (e.key === 'F9') {
         e.preventDefault();
@@ -1014,6 +1308,20 @@ class FluidForgeApp {
         this.singleStep();
       }
     });
+  }
+
+  private selectAllComponents(): void {
+    const page = this.getActivePage();
+    const first = page.components[0] ?? null;
+    this.selectedComponentId = first?.id ?? null;
+    this.canvasController.setSelectedComponentId(null);
+    if (first) {
+      // Select all via internal set array through a direct attribute or canvas helper:
+      // Emit lightweight instruction via selection callback + update.
+      this.selectedComponentId = first.id;
+      this.canvasController.setSelectedComponentIds(page.components.map((c) => c.id));
+      this.setStatus(`Selected all ${page.components.length} components.`);
+    }
   }
 
   private bindDesktopMenu(): void {

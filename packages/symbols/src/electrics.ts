@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // IEC 60617 procedural vector symbol library for all electrical components.
 
+import { getComponentPorts } from '@fluidforge/core';
 import type {
   ComponentInstance,
   ComponentRuntimeState,
+  Point2D,
   VectorPrimitive,
 } from '../../core/src/types.ts';
 import { LIGHT_THEME, type SchematicTheme } from './theme.ts';
@@ -36,27 +38,27 @@ function isActuated(state?: ComponentRuntimeState): boolean {
 
 function buildPot24V(stroke: string, sw: number, theme: SchematicTheme): VectorPrimitive[] {
   return [
-    vCircle(14, 16, 7, { stroke: theme.elec24V, fill: theme.elec24V, strokeWidth: sw }),
-    vText(14, 16, '+', {
-      fontSize: 10,
+    vCircle(13, 16, 7, { stroke: theme.elec24V, fill: theme.elec24V, strokeWidth: sw }),
+    vText(13, 16, '+', {
+      fontSize: 9,
       align: 'center',
       baseline: 'middle',
       color: theme.textOnAccent,
       bold: true,
     }),
-    vLine(14, 23, 14, 30, { stroke: theme.elec24V, strokeWidth: sw * 1.3 }),
-    vText(14, 10, '24V', { fontSize: 6.5, align: 'center', color: theme.elec24V, bold: true }),
+    vLine(13, 23, 13, 34, { stroke: theme.elec24V, strokeWidth: sw * 1.3 }),
+    vText(13, 10, '24V', { fontSize: 4.6, align: 'center', color: theme.elec24V, bold: true, maxWidth: 26 }),
   ];
 }
 
 function buildPot0V(stroke: string, sw: number, theme: SchematicTheme): VectorPrimitive[] {
   const prims: VectorPrimitive[] = [
-    vLine(14, 2, 14, 12, { stroke: theme.elec0V, strokeWidth: sw * 1.3 }),
+    vLine(13, 14, 13, 34, { stroke: theme.elec0V, strokeWidth: sw * 1.3 }),
     // IEC protective earth / 0V ground bars
-    vLine(6, 12, 22, 12, { stroke: theme.elec0V, strokeWidth: sw * 1.3 }),
-    vLine(9, 16, 19, 16, { stroke: theme.elec0V, strokeWidth: sw * 1.2 }),
-    vLine(12, 20, 16, 20, { stroke: theme.elec0V, strokeWidth: sw * 1.1 }),
-    vText(14, 26, '0V', { fontSize: 6.5, align: 'center', baseline: 'top', color: theme.elec0V, bold: true }),
+    vLine(6, 14, 20, 14, { stroke: theme.elec0V, strokeWidth: sw * 1.4 }),
+    vLine(9, 18, 17, 18, { stroke: theme.elec0V, strokeWidth: sw * 1.3 }),
+    vLine(11, 22, 15, 22, { stroke: theme.elec0V, strokeWidth: sw * 1.2 }),
+    vText(13, 31, '0V', { fontSize: 4.8, align: 'center', baseline: 'bottom', color: theme.elec0V, bold: true, maxWidth: 26 }),
   ];
   return prims;
 }
@@ -132,93 +134,98 @@ function buildWaveformGen(
 ): VectorPrimitive[] {
   const prims: VectorPrimitive[] = [];
   const cx = w / 2;
-  const cy = h * 0.45;
+  const cy = h * 0.5;
   const active = isActuated(state) || (state?.energized ?? false);
   const col = active ? theme.elecSignal : theme.symbolStroke;
 
   prims.push(
-    vRect(4, 6, w - 8, h * 0.72, { stroke: theme.symbolStroke, fill: theme.symbolFill, strokeWidth: sw * 1.2 }),
-    vLine(cx, h * 0.72 + 6, cx, h - 2, { stroke: theme.elecSignal, strokeWidth: sw }),
-    // Sine/square wave icon inside
+    // Horizontal output stem to port OUT (w, h/2)
+    vLine(w * 0.84, cy, w, cy, { stroke: col, strokeWidth: sw * 1.15 }),
+    vRect(4, 6, w - 8, h * 0.76, { stroke: theme.symbolStroke, fill: theme.symbolFill, strokeWidth: sw * 1.2 }),
+    // Sine wave icon inside
     vPoly(
       [
-        { x: 8, y: cy + 3 },
-        { x: 11, y: cy - 5 },
-        { x: 15, y: cy + 4 },
-        { x: 19, y: cy - 4 },
-        { x: 23, y: cy + 3 },
+        { x: cx - 11, y: cy + 1.5 },
+        { x: cx - 5.5, y: cy - 5 },
+        { x: cx, y: cy + 4.5 },
+        { x: cx + 5.5, y: cy - 4.5 },
+        { x: cx + 11, y: cy + 2 },
       ],
       false,
       { stroke: col, strokeWidth: sw * 1.15 },
     ),
-    vText(cx, h * 0.2, 'FUNC', { fontSize: 5.5, align: 'center', baseline: 'middle', color: theme.textMuted }),
+    vText(cx, 12, 'FUNC', { fontSize: 4.4, align: 'center', baseline: 'middle', color: theme.textMuted, bold: true }),
   );
   if (state?.voltageV !== undefined) {
-    prims.push(
-      vText(cx, h * 0.56, formatMeasurement(state.voltageV, 'V', 1), {
-        fontSize: 5.4,
-        align: 'center',
-        color: theme.textPrimary,
-      }),
-    );
+    prims.push({
+      kind: 'text',
+      x: cx,
+      y: h - 8.5,
+      text: `${state.voltageV.toFixed(1)} V`,
+      fontSize: 4.0,
+      align: 'center',
+      color: theme.textPrimary,
+      bold: true,
+      maxWidth: w - 10,
+    });
   }
   return prims;
 }
 
 // ============================================================================
-// Passive & Semiconductors (vertical IEC 60617 orientation)
+// Passive & Semiconductors (horizontal IEC 60617 orientation matching 1(0,h/2) — 2(w,h/2))
 // ============================================================================
 
 function buildResistor(w: number, h: number, sw: number, theme: SchematicTheme): VectorPrimitive[] {
   const cx = w / 2;
-  const cy = h / 2;
-  const rw = Math.min(w * 0.46, 12);
-  const rh = Math.min(h * 0.44, 26);
+  const cy = h * 0.5;
+  const rw = Math.min(w * 0.54, 22);
+  const rh = Math.min(h * 0.44, 11);
   return [
-    vLine(cx, 0, cx, cy - rh / 2, { stroke: theme.symbolStroke, strokeWidth: sw }),
+    vLine(0, cy, cx - rw / 2, cy, { stroke: theme.symbolStroke, strokeWidth: sw * 1.1 }),
     vRect(cx - rw / 2, cy - rh / 2, rw, rh, { stroke: theme.symbolStroke, fill: theme.symbolFill, strokeWidth: sw * 1.2 }),
-    vLine(cx, cy + rh / 2, cx, h, { stroke: theme.symbolStroke, strokeWidth: sw }),
+    vLine(cx + rw / 2, cy, w, cy, { stroke: theme.symbolStroke, strokeWidth: sw * 1.1 }),
   ];
 }
 
 function buildPotentiometer(w: number, h: number, sw: number, theme: SchematicTheme): VectorPrimitive[] {
-  const cx = w / 2;
-  const cy = h / 2;
-  const rw = 12;
-  const rh = 22;
+  const cx = w * 0.36;
+  const cy = h * 0.5;
+  const rw = 10;
+  const rh = 20;
   return [
     vLine(cx, 0, cx, cy - rh / 2, { stroke: theme.symbolStroke, strokeWidth: sw }),
     vRect(cx - rw / 2, cy - rh / 2, rw, rh, { stroke: theme.symbolStroke, fill: theme.symbolFill, strokeWidth: sw * 1.2 }),
     vLine(cx, cy + rh / 2, cx, h, { stroke: theme.symbolStroke, strokeWidth: sw }),
-    // Wiper arrow entering from right
-    vLine(w - 2, cy, cx + 2, cy, { stroke: theme.symbolStroke, strokeWidth: sw }),
-    ...arrowHead(cx + 2, cy, Math.PI, 3.5, theme.symbolStroke, true, sw),
+    // Wiper arrow entering from right port 2 (w, h/2)
+    vLine(w, cy, cx + rw / 2 + 3, cy, { stroke: theme.symbolStroke, strokeWidth: sw }),
+    ...arrowHead(cx + rw / 2, cy, Math.PI, 3.5, theme.symbolStroke, true, sw),
   ];
 }
 
 function buildCapacitor(w: number, h: number, sw: number, theme: SchematicTheme): VectorPrimitive[] {
   const cx = w / 2;
-  const cy = h / 2;
-  const half = 10;
+  const cy = h * 0.5;
+  const half = Math.min(9, h * 0.32);
   return [
-    vLine(cx, 0, cx, cy - 3.5, { stroke: theme.symbolStroke, strokeWidth: sw }),
-    vLine(cx - half, cy - 3.5, cx + half, cy - 3.5, { stroke: theme.symbolStroke, strokeWidth: sw * 1.6 }),
-    vLine(cx - half, cy + 3.5, cx + half, cy + 3.5, { stroke: theme.symbolStroke, strokeWidth: sw * 1.6 }),
-    vLine(cx, cy + 3.5, cx, h, { stroke: theme.symbolStroke, strokeWidth: sw }),
+    vLine(0, cy, cx - 3.5, cy, { stroke: theme.symbolStroke, strokeWidth: sw * 1.15 }),
+    vLine(cx - 3.5, cy - half, cx - 3.5, cy + half, { stroke: theme.symbolStroke, strokeWidth: sw * 1.65 }),
+    vLine(cx + 3.5, cy - half, cx + 3.5, cy + half, { stroke: theme.symbolStroke, strokeWidth: sw * 1.65 }),
+    vLine(cx + 3.5, cy, w, cy, { stroke: theme.symbolStroke, strokeWidth: sw * 1.15 }),
   ];
 }
 
 function buildInductor(w: number, h: number, sw: number, theme: SchematicTheme): VectorPrimitive[] {
   const cx = w / 2;
-  const cy = h / 2;
+  const cy = h * 0.5;
   const prims: VectorPrimitive[] = [
-    vLine(cx, 0, cx, cy - 14, { stroke: theme.symbolStroke, strokeWidth: sw }),
-    vLine(cx, cy + 14, cx, h, { stroke: theme.symbolStroke, strokeWidth: sw }),
+    vLine(0, cy, cx - 14, cy, { stroke: theme.symbolStroke, strokeWidth: sw * 1.1 }),
+    vLine(cx + 14, cy, w, cy, { stroke: theme.symbolStroke, strokeWidth: sw * 1.1 }),
   ];
-  // Four semi-circular coil arcs (IEC inductor)
+  // Four semi-circular coil arcs (IEC horizontal inductor)
   for (let i = 0; i < 4; i++) {
-    const yc = cy - 10.5 + i * 7;
-    prims.push(vArc(cx, yc, 3.5, -Math.PI / 2, Math.PI / 2, { stroke: theme.symbolStroke, strokeWidth: sw * 1.25 }));
+    const xc = cx - 10.5 + i * 7;
+    prims.push(vArc(xc, cy, 3.5, -Math.PI / 2, Math.PI / 2, { stroke: theme.symbolStroke, strokeWidth: sw * 1.25 }));
   }
   return prims;
 }
@@ -232,30 +239,30 @@ function buildDiode(
   theme: SchematicTheme,
 ): VectorPrimitive[] {
   const cx = w / 2;
-  const cy = h / 2;
+  const cy = h * 0.5;
   const on = isActuated(state) || Math.abs(state?.currentA ?? 0) > 0.01;
   const col = on ? theme.elec24V : theme.symbolStroke;
   const prims: VectorPrimitive[] = [
-    vLine(cx, 0, cx, cy - 8, { stroke: theme.symbolStroke, strokeWidth: sw }),
+    vLine(0, cy, cx - 8, cy, { stroke: theme.symbolStroke, strokeWidth: sw * 1.1 }),
+    // Anode triangle pointing right toward cathode bar (1 -> 2)
     vPoly(
       [
-        { x: cx - 7, y: cy - 8 },
-        { x: cx + 7, y: cy - 8 },
-        { x: cx, y: cy + 6 },
+        { x: cx - 8, y: cy - 7 },
+        { x: cx - 8, y: cy + 7 },
+        { x: cx + 6, y: cy },
       ],
       true,
       { stroke: col, fill: on ? theme.energizedFill : theme.symbolFill, strokeWidth: sw * 1.25 },
     ),
-    vLine(cx, cy + 6, cx, h, { stroke: theme.symbolStroke, strokeWidth: sw }),
+    vLine(cx + 6, cy, w, cy, { stroke: theme.symbolStroke, strokeWidth: sw * 1.1 }),
   ];
   if (zener) {
-    // Zener cathode bent ends
     prims.push(
       vPoly(
         [
-          { x: cx - 10, y: cy + 2 },
-          { x: cx - 7, y: cy + 6 },
-          { x: cx + 7, y: cy + 6 },
+          { x: cx + 2, y: cy - 10 },
+          { x: cx + 6, y: cy - 7 },
+          { x: cx + 6, y: cy + 7 },
           { x: cx + 10, y: cy + 10 },
         ],
         false,
@@ -263,42 +270,42 @@ function buildDiode(
       ),
     );
   } else {
-    prims.push(vLine(cx - 7, cy + 6, cx + 7, cy + 6, { stroke: col, strokeWidth: sw * 1.45 }));
+    prims.push(vLine(cx + 6, cy - 7, cx + 6, cy + 7, { stroke: col, strokeWidth: sw * 1.45 }));
   }
   return prims;
 }
 
 function buildLed(w: number, h: number, state: ComponentRuntimeState | undefined, sw: number, theme: SchematicTheme): VectorPrimitive[] {
   const cx = w / 2;
-  const cy = h / 2;
+  const cy = h * 0.5;
   const on = isActuated(state) || Math.abs(state?.currentA ?? 0) > 0.001;
   const col = on ? theme.elec24V : theme.symbolStroke;
   const prims: VectorPrimitive[] = [
-    vLine(cx, 0, cx, cy - 8, { stroke: theme.symbolStroke, strokeWidth: sw }),
+    vLine(0, cy, cx - 8, cy, { stroke: theme.symbolStroke, strokeWidth: sw * 1.1 }),
     vPoly(
       [
-        { x: cx - 7, y: cy - 8 },
-        { x: cx + 7, y: cy - 8 },
-        { x: cx, y: cy + 6 },
+        { x: cx - 8, y: cy - 7 },
+        { x: cx - 8, y: cy + 7 },
+        { x: cx + 6, y: cy },
       ],
       true,
       { stroke: col, fill: on ? theme.lampOnFill : theme.symbolFill, strokeWidth: sw * 1.25 },
     ),
-    vLine(cx - 7, cy + 6, cx + 7, cy + 6, { stroke: col, strokeWidth: sw * 1.45 }),
-    vLine(cx, cy + 6, cx, h, { stroke: theme.symbolStroke, strokeWidth: sw }),
+    vLine(cx + 6, cy - 7, cx + 6, cy + 7, { stroke: col, strokeWidth: sw * 1.45 }),
+    vLine(cx + 6, cy, w, cy, { stroke: theme.symbolStroke, strokeWidth: sw * 1.1 }),
   ];
-  // Outward light rays
+  // Outward light rays top-right
   const rayColor = on ? theme.energizedStroke : theme.symbolStroke;
   for (let i = 0; i < 2; i++) {
-    const ox = cx + 6 + i * 4;
-    const oy = cy - 4 + i * 4;
+    const ox = cx + 2 + i * 4;
+    const oy = cy - 7 - i * 1.5;
     prims.push(
-      ...directedArrow(ox, oy, ox + 5, oy - 5, rayColor, true, on ? sw * 1.15 : sw * 0.85, 2.6),
+      ...directedArrow(ox, oy, ox + 4.5, oy - 4.5, rayColor, true, on ? sw * 1.15 : sw * 0.85, 2.4),
     );
   }
   if (on) {
     prims.push(
-      vCircle(cx, cy - 1, 13, { stroke: theme.energizedGlow, fill: 'none', strokeWidth: 1.1, dash: [2, 2] }),
+      vCircle(cx, cy, 12, { stroke: theme.energizedGlow, fill: 'none', strokeWidth: 1.1, dash: [2, 2] }),
     );
   }
   return prims;
@@ -306,29 +313,28 @@ function buildLed(w: number, h: number, state: ComponentRuntimeState | undefined
 
 function buildFuse(w: number, h: number, state: ComponentRuntimeState | undefined, sw: number, theme: SchematicTheme): VectorPrimitive[] {
   const cx = w / 2;
-  const cy = h / 2;
+  const cy = h * 0.5;
   const blown = (state?.faultActive ?? false) || (state?.faultTripped ?? false);
   const prims: VectorPrimitive[] = [
-    vLine(cx, 0, cx, cy - 12, { stroke: theme.symbolStroke, strokeWidth: sw }),
-    vRect(cx - 4.5, cy - 12, 9, 24, { stroke: theme.symbolStroke, fill: theme.symbolFill, strokeWidth: sw * 1.15 }),
-    vLine(cx, cy + 12, cx, h, { stroke: theme.symbolStroke, strokeWidth: sw }),
+    vLine(0, cy, cx - 12, cy, { stroke: theme.symbolStroke, strokeWidth: sw * 1.1 }),
+    vRect(cx - 12, cy - 4.5, 24, 9, { stroke: theme.symbolStroke, fill: theme.symbolFill, strokeWidth: sw * 1.15 }),
+    vLine(cx + 12, cy, w, cy, { stroke: theme.symbolStroke, strokeWidth: sw * 1.1 }),
   ];
   if (blown) {
-    // Broken filament + red fault blow arcs
     prims.push(
-      vLine(cx, cy - 12, cx, cy - 2, { stroke: theme.faultColor, strokeWidth: sw }),
-      vLine(cx, cy + 2, cx, cy + 12, { stroke: theme.faultColor, strokeWidth: sw }),
-      vLine(cx - 4, cy - 3, cx + 4, cy + 3, { stroke: theme.faultColor, strokeWidth: sw * 1.3 }),
-      vLine(cx + 4, cy - 3, cx - 4, cy + 3, { stroke: theme.faultColor, strokeWidth: sw * 1.3 }),
+      vLine(cx - 12, cy, cx - 2, cy, { stroke: theme.faultColor, strokeWidth: sw }),
+      vLine(cx + 2, cy, cx + 12, cy, { stroke: theme.faultColor, strokeWidth: sw }),
+      vLine(cx - 3, cy - 4, cx + 3, cy + 4, { stroke: theme.faultColor, strokeWidth: sw * 1.3 }),
+      vLine(cx + 3, cy - 4, cx - 3, cy + 4, { stroke: theme.faultColor, strokeWidth: sw * 1.3 }),
     );
   } else {
-    prims.push(vLine(cx, cy - 12, cx, cy + 12, { stroke: theme.symbolStroke, strokeWidth: sw }));
+    prims.push(vLine(cx - 12, cy, cx + 12, cy, { stroke: theme.symbolStroke, strokeWidth: sw }));
   }
   return prims;
 }
 
 // ============================================================================
-// Switches, Contacts & Sensors
+// Switches, Contacts & Sensors (Horizontal IEC 60617 layout matching catalog ports)
 // ============================================================================
 
 function buildSwitchContact(
@@ -341,89 +347,90 @@ function buildSwitchContact(
   sw: number,
   theme: SchematicTheme,
 ): VectorPrimitive[] {
-  const cx = w / 2;
-  const cy = h * 0.5;
+  const cy = h * 0.52;
   const prims: VectorPrimitive[] = [];
   const closed = kind === 'NC' ? !actuated : actuated;
   const col = closed ? theme.elec24V : theme.symbolStroke;
 
   if (kind === 'CO') {
-    // Changeover: common top, two bottom contacts (left NC / right NO)
-    const topY = 6;
-    const botY = h - 6;
-    const leftX = cx - 9;
-    const rightX = cx + 9;
-    const targetX = actuated ? rightX : leftX;
-    const pivotX = actuated ? rightX : leftX;
+    // Horizontal changeover: common left (0, cy), NC top-right (w, h*0.32), NO bot-right (w, h*0.78)
+    const leftX = 8;
+    const topY = h * 0.3;
+    const botY = h * 0.74;
+    const rightX = w - 8;
     prims.push(
-      vLine(cx, 0, cx, topY, { stroke: theme.symbolStroke, strokeWidth: sw }),
-      vLine(leftX, botY, leftX, h, { stroke: theme.symbolStroke, strokeWidth: sw }),
-      vLine(rightX, botY, rightX, h, { stroke: theme.symbolStroke, strokeWidth: sw }),
-      // Pivot blade from top contact to target bottom contact
-      vLine(cx, topY, targetX, botY - 1, { stroke: actuated ? theme.elec24V : theme.symbolStroke, strokeWidth: sw * 1.35 }),
-      vCircle(cx, topY, 1.8, { stroke: theme.symbolStroke, fill: theme.symbolFill, strokeWidth: sw }),
-      vCircle(leftX, botY, 1.8, { stroke: theme.symbolStroke, fill: actuated ? theme.symbolFill : theme.elec24V, strokeWidth: sw }),
+      vLine(0, cy, leftX, cy, { stroke: theme.symbolStroke, strokeWidth: sw * 1.15 }),
+      vLine(rightX, topY, w, topY, { stroke: theme.symbolStroke, strokeWidth: sw * 1.0 }),
+      vLine(rightX, botY, w, botY, { stroke: theme.symbolStroke, strokeWidth: sw * 1.0 }),
+      vLine(leftX, cy, rightX - 1, actuated ? botY : topY, { stroke: actuated ? theme.elec24V : theme.symbolStroke, strokeWidth: sw * 1.35 }),
+      vCircle(leftX, cy, 1.8, { stroke: theme.symbolStroke, fill: theme.elec24V, strokeWidth: sw }),
+      vCircle(rightX, topY, 1.8, { stroke: theme.symbolStroke, fill: !actuated ? theme.elec24V : theme.symbolFill, strokeWidth: sw }),
       vCircle(rightX, botY, 1.8, { stroke: theme.symbolStroke, fill: actuated ? theme.elec24V : theme.symbolFill, strokeWidth: sw }),
     );
-    if (manualStyle === 'pb') {
-      prims.push(
-        vLine(cx - 5, cy, cx + 5, cy, { stroke: theme.symbolStroke, strokeWidth: sw * 0.9, dash: [2, 1.5] }),
-        vLine(pivotX, botY, cx, cy, { stroke: theme.symbolStroke, strokeWidth: sw * 0.9 }),
-      );
-    }
-    void targetX;
+    void state;
     return prims;
   }
 
-  // Vertical NO / NC contact
-  const topY = 8;
-  const botY = h - 8;
-  const hingeX = cx - 7;
-  const botX = cx;
-  // Blade angle: for NO: rests left (open), closes onto (cx, botY) when actuated
-  // For NC: rests on (cx, botY) when not actuated, swings left/up when actuated
-  const bladeTipX = closed ? botX : hingeX + 3;
-  const bladeTipY = closed ? botY : topY + (botY - topY) * 0.84;
+  // Horizontal NO / NC contact between port 1 (0, cy) and port 2 (w, cy)
+  const leftX = 8;
+  const rightX = w - 8;
+  const closedTipY = cy;
+  const openTipY = cy - Math.min(7.5, h * 0.26);
+  const bladeTipY = closed ? closedTipY : openTipY;
 
   prims.push(
-    vLine(botX, 0, botX, topY, { stroke: theme.symbolStroke, strokeWidth: sw }),
-    vLine(botX, botY, botX, h, { stroke: col, strokeWidth: sw * 1.15 }),
-    // Contact terminals
-    vLine(botX, topY, hingeX, topY, { stroke: theme.symbolStroke, strokeWidth: sw * 1.2 }),
-    vCircle(hingeX, topY, 1.8, { stroke: theme.symbolStroke, fill: theme.symbolFill, strokeWidth: sw }),
-    vCircle(botX, botY, 1.8, {
+    vLine(0, cy, leftX, cy, { stroke: theme.symbolStroke, strokeWidth: sw * 1.15 }),
+    vLine(rightX, cy, w, cy, { stroke: col, strokeWidth: sw * 1.15 }),
+    // Horizontal blade pivoting at left terminal
+    vLine(leftX, cy, rightX - 1, bladeTipY, { stroke: col, strokeWidth: sw * 1.45 }),
+    vCircle(leftX, cy, 1.8, { stroke: theme.symbolStroke, fill: theme.symbolFill, strokeWidth: sw }),
+    vCircle(rightX, cy, 1.8, {
       stroke: col,
       fill: closed ? theme.elec24V : theme.symbolFill,
       strokeWidth: sw,
     }),
-    // Pivoting contact blade
-    vLine(hingeX, topY, bladeTipX, bladeTipY, { stroke: col, strokeWidth: sw * 1.45 }),
   );
 
-  // Actuator indicator above/right
   if (manualStyle === 'pb') {
+    // Manual pushbutton T-rod above blade center with dashed actuator link
+    const bx = (leftX + rightX) * 0.5;
     prims.push(
-      vLine(cx + 2, cy, w - 2, cy, { stroke: theme.symbolStroke, strokeWidth: sw * 0.9, dash: [2, 1.5] }),
-      vArc(w - 2, cy, 5, -Math.PI / 2, Math.PI / 2, { stroke: theme.symbolStroke, strokeWidth: sw * 1.15 }),
+      vLine(bx, cy - 5, bx, cy - 13, { stroke: theme.symbolStroke, strokeWidth: sw * 0.85, dash: [2, 1.5] }),
+      vLine(bx - 5, cy - 13, bx + 5, cy - 13, { stroke: theme.symbolStroke, strokeWidth: sw * 1.2 }),
     );
   } else if (manualStyle === 'detent') {
-    // Detent notch + small circle on blade
+    // Detent button with notch on top
+    const bx = (leftX + rightX) * 0.5;
     prims.push(
-      vLine(w - 5, cy - 5, w - 5, cy + 5, { stroke: theme.symbolStroke, strokeWidth: sw }),
-      vCircle(hingeX + 6, topY + 8, 1.6, { stroke: theme.symbolStroke, fill: theme.symbolFill, strokeWidth: 0.85 }),
+      vLine(bx, cy - 5, bx, cy - 13, { stroke: theme.symbolStroke, strokeWidth: sw * 0.85, dash: [2, 1.5] }),
+      vPoly(
+        [
+          { x: bx - 6, y: cy - 13 },
+          { x: bx - 3, y: cy - 16 },
+          { x: bx + 3, y: cy - 16 },
+          { x: bx + 6, y: cy - 13 },
+          { x: bx + 6, y: cy - 11 },
+          { x: bx - 6, y: cy - 11 },
+        ],
+        true,
+        { stroke: theme.symbolStroke, fill: theme.symbolFill, strokeWidth: sw * 1.05 },
+      ),
     );
   } else if (manualStyle === 'mushroom') {
-    // Emergency stop red mushroom head above contact
+    // Red emergency stop mushroom cap above contact
+    const bx = (leftX + rightX) * 0.5;
     prims.push(
-      vLine(cx, topY, cx, 4, { stroke: theme.symbolStroke, strokeWidth: sw, dash: [2, 1.5] }),
-      vArc(cx, 5, 7, Math.PI, 0, { stroke: theme.faultColor, fill: theme.faultColor, strokeWidth: sw * 1.2 }),
-      vText(cx, 11, 'E-STOP', { fontSize: 4.8, align: 'center', color: theme.faultColor, bold: true }),
+      vLine(bx, cy - 5, bx, cy - 12, { stroke: theme.symbolStroke, strokeWidth: sw * 0.9, dash: [2, 1.5] }),
+      vArc(bx, cy - 12, 6.5, Math.PI, 0, { stroke: theme.faultColor, fill: theme.faultColor, strokeWidth: sw * 1.2 }),
+      vLine(bx - 6.5, cy - 12, bx + 6.5, cy - 12, { stroke: theme.faultColor, strokeWidth: sw * 1.1 }),
+      vText(bx, 6.5, 'E-STOP', { fontSize: 3.8, align: 'center', baseline: 'top', color: theme.faultColor, bold: true }),
     );
   } else if (manualStyle === 'limit') {
-    // Mechanical roller circle on right
+    // Roller lever actuator on top
+    const bx = (leftX + rightX) * 0.5;
     prims.push(
-      vLine(cx, topY, w - 4, topY, { stroke: theme.symbolStroke, strokeWidth: sw * 0.85, dash: [2, 1.5] }),
-      vCircle(w - 4, topY + 3, 3.4, { stroke: theme.symbolStroke, fill: theme.symbolFill, strokeWidth: sw }),
+      vLine(bx, cy - 5, bx, cy - 12, { stroke: theme.symbolStroke, strokeWidth: sw * 0.85, dash: [2, 1.5] }),
+      vCircle(bx, cy - 14, 3.2, { stroke: theme.symbolStroke, fill: theme.symbolFill, strokeWidth: sw }),
     );
   }
 
@@ -438,53 +445,49 @@ function buildProxSensor(
   sw: number,
   theme: SchematicTheme,
 ): VectorPrimitive[] {
-  const cx = w / 2;
+  const cx = w * 0.46;
   const cy = h * 0.5;
   const active = isActuated(state);
   const col = active ? theme.digitalActive : theme.symbolStroke;
   const prims: VectorPrimitive[] = [
-    vRect(cx - 10, cy - 12, 20, 24, { stroke: col, fill: active ? theme.activeActionFill : theme.symbolFill, strokeWidth: sw * 1.15 }),
-    vLine(cx, 0, cx, cy - 12, { stroke: theme.symbolStroke, strokeWidth: sw }),
-    vLine(cx, cy + 12, cx, h, { stroke: theme.symbolStroke, strokeWidth: sw }),
+    vRect(cx - 10, cy - 10, 20, 20, { stroke: col, fill: active ? theme.activeActionFill : theme.symbolFill, strokeWidth: sw * 1.15 }),
+    // Supply +24V (left top), 0V (left bottom), OUT (right middle)
+    vLine(0, h * 0.32, cx - 10, h * 0.32, { stroke: theme.elec24V, strokeWidth: sw * 0.95 }),
+    vLine(0, h * 0.68, cx - 10, h * 0.68, { stroke: theme.elec0V, strokeWidth: sw * 0.95 }),
+    vLine(cx + 10, cy, w, cy, { stroke: col, strokeWidth: sw * 1.15 }),
   ];
 
   if (kind === 'mag') {
-    // Magnetic reed switch diamond + small N/S magnet arc
     prims.push(
       vPoly(
         [
-          { x: cx, y: cy - 7 },
-          { x: cx + 6, y: cy },
-          { x: cx, y: cy + 7 },
-          { x: cx - 6, y: cy },
+          { x: cx, y: cy - 6.5 },
+          { x: cx + 5.5, y: cy },
+          { x: cx, y: cy + 6.5 },
+          { x: cx - 5.5, y: cy },
         ],
         true,
         { stroke: col, fill: theme.symbolFill, strokeWidth: sw },
       ),
-      vArc(cx + 12, cy, 6, -Math.PI / 2, Math.PI / 2, { stroke: theme.elec24V, strokeWidth: sw }),
     );
   } else if (kind === 'ind') {
-    // Inductive sensing coil waves
     prims.push(
-      vArc(cx - 3, cy, 4, -Math.PI / 2, Math.PI / 2, { stroke: col, strokeWidth: sw }),
-      vArc(cx, cy, 4, -Math.PI / 2, Math.PI / 2, { stroke: col, strokeWidth: sw }),
-      vText(cx, cy, 'IND', { fontSize: 4.5, align: 'center', baseline: 'middle', color: col, bold: true }),
+      vArc(cx - 3, cy, 3.5, -Math.PI / 2, Math.PI / 2, { stroke: col, strokeWidth: sw }),
+      vArc(cx, cy, 3.5, -Math.PI / 2, Math.PI / 2, { stroke: col, strokeWidth: sw }),
+      vText(cx, cy, 'IND', { fontSize: 3.6, align: 'center', baseline: 'middle', color: col, bold: true }),
     );
   } else if (kind === 'cap') {
-    // Capacitive parallel sensing plates
     prims.push(
-      vLine(cx - 4, cy - 6, cx - 4, cy + 6, { stroke: col, strokeWidth: sw * 1.5 }),
-      vLine(cx + 4, cy - 6, cx + 4, cy + 6, { stroke: col, strokeWidth: sw * 1.5 }),
-      vLine(cx - 7, cy, cx - 4, cy, { stroke: col, strokeWidth: sw }),
-      vLine(cx + 4, cy, cx + 7, cy, { stroke: col, strokeWidth: sw }),
+      vLine(cx - 3.5, cy - 5.5, cx - 3.5, cy + 5.5, { stroke: col, strokeWidth: sw * 1.5 }),
+      vLine(cx + 3.5, cy - 5.5, cx + 3.5, cy + 5.5, { stroke: col, strokeWidth: sw * 1.5 }),
+      vLine(cx - 6.5, cy, cx - 3.5, cy, { stroke: col, strokeWidth: sw }),
+      vLine(cx + 3.5, cy, cx + 6.5, cy, { stroke: col, strokeWidth: sw }),
     );
   } else {
-    // Optical emitter/receiver rays
     prims.push(
-      vLine(cx - 3, cy - 7, w * 0.88, cy, { stroke: col, strokeWidth: sw, dash: [2, 1.5] }),
-      vLine(cx - 3, cy + 7, w * 0.88, cy, { stroke: col, strokeWidth: sw, dash: [2, 1.5] }),
-      ...arrowHead(w * 0.88, cy, 0, 2.8, col, true, sw * 0.9),
-      vCircle(cx - 4, cy, 2.2, { fill: active ? theme.lampOnFill : theme.symbolFill, stroke: col, strokeWidth: sw }),
+      vLine(cx - 3, cy - 5.5, cx + 7, cy, { stroke: col, strokeWidth: sw, dash: [2, 1.5] }),
+      vLine(cx - 3, cy + 5.5, cx + 7, cy, { stroke: col, strokeWidth: sw, dash: [2, 1.5] }),
+      vCircle(cx - 3, cy, 2.2, { fill: active ? theme.lampOnFill : theme.symbolFill, stroke: col, strokeWidth: sw }),
     );
   }
   return prims;
@@ -858,13 +861,17 @@ function buildPidBlock(
     vText(w - 6, h * 0.24, 'OUT', { fontSize: 5, align: 'right', color: theme.textMuted }),
   ];
   if (state?.controlSignal !== undefined) {
-    prims.push(
-      vText(w * 0.5, h * 0.68, `${(state.controlSignal * 10).toFixed(1)} V`, {
-        fontSize: 5.4,
-        align: 'center',
-        color: theme.textPrimary,
-      }),
-    );
+    prims.push({
+      kind: 'text',
+      x: w * 0.5,
+      y: h * 0.68,
+      text: `${(state.controlSignal * 10).toFixed(1)} V`,
+      fontSize: 4.2,
+      align: 'center',
+      color: theme.textPrimary,
+      bold: true,
+      maxWidth: Math.max(26, w * 0.72),
+    });
   }
   return prims;
 }
@@ -946,14 +953,18 @@ function buildMeter(
     readout = formatMeasurement(state.timerElapsedS, 's', 2);
   }
   if (readout) {
-    prims.push(
-      vText(cx, h * 0.86, readout, {
-        fontSize: 5.8,
-        align: 'center',
-        color: theme.textPrimary,
-        bold: true,
-      }),
-    );
+    prims.push({
+      kind: 'text',
+      x: cx,
+      y: h * 0.86,
+      text: readout,
+      fontSize: 4.1,
+      align: 'center',
+      color: theme.textPrimary,
+      bold: true,
+      maxWidth: Math.max(24, w * 0.78),
+      halo: true,
+    });
   }
   return prims;
 }
@@ -990,7 +1001,7 @@ function buildOscilloscopeProbe(
   ];
 }
 
-export function buildElectricPrimitives(
+function buildElectricCorePrimitives(
   comp: ComponentInstance,
   state?: ComponentRuntimeState,
   theme: SchematicTheme = LIGHT_THEME,
@@ -1119,6 +1130,157 @@ export function buildElectricPrimitives(
     default:
       return [];
   }
+}
+
+/**
+ * Adds clean horizontal/vertical lead stubs from actual catalog port coordinates to the nearest
+ * drawn symbol primitive so every wire visually terminates cleanly on the component body.
+ */
+function addBoundaryLeadStubs(
+  comp: ComponentInstance,
+  prims: VectorPrimitive[],
+  theme: SchematicTheme,
+): VectorPrimitive[] {
+  if (prims.length === 0) return prims;
+  const ports = getComponentPorts(comp);
+  if (ports.length === 0) return prims;
+
+  const segs: Array<[Point2D, Point2D]> = [];
+  const pts: Point2D[] = [];
+  for (const p of prims) {
+    if (p.kind === 'line') {
+      segs.push([{ x: p.x1, y: p.y1 }, { x: p.x2, y: p.y2 }]);
+      pts.push({ x: p.x1, y: p.y1 }, { x: p.x2, y: p.y2 });
+    } else if (p.kind === 'polyline') {
+      for (const q of p.points) pts.push(q);
+      for (let i = 0; i < p.points.length - 1; i++) segs.push([p.points[i]!, p.points[i + 1]!]);
+      if (p.closed && p.points.length > 2) segs.push([p.points[p.points.length - 1]!, p.points[0]!]);
+    } else if (p.kind === 'rect') {
+      const c1 = { x: p.x, y: p.y };
+      const c2 = { x: p.x + p.width, y: p.y };
+      const c3 = { x: p.x + p.width, y: p.y + p.height };
+      const c4 = { x: p.x, y: p.y + p.height };
+      segs.push([c1, c2], [c2, c3], [c3, c4], [c4, c1]);
+      pts.push(c1, c2, c3, c4);
+    } else if (p.kind === 'circle') {
+      pts.push({ x: p.cx, y: p.cy });
+      segs.push([
+        { x: p.cx - p.r, y: p.cy },
+        { x: p.cx + p.r, y: p.cy },
+      ]);
+    }
+  }
+  if (pts.length === 0) return prims;
+
+  const distToSeg = (pt: Point2D, a: Point2D, b: Point2D): number => {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-6) return Math.hypot(pt.x - a.x, pt.y - a.y);
+    const t = Math.max(0, Math.min(1, ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / lenSq));
+    return Math.hypot(pt.x - (a.x + t * dx), pt.y - (a.y + t * dy));
+  };
+
+  const extra: VectorPrimitive[] = [];
+  for (const port of ports) {
+    let minD = Infinity;
+    for (const q of pts) {
+      minD = Math.min(minD, Math.hypot(q.x - port.x, q.y - port.y));
+    }
+    for (const [a, b] of segs) {
+      minD = Math.min(minD, distToSeg(port, a, b));
+    }
+    if (minD <= 3.2) continue;
+
+    // Snap inward horizontally for left/right boundary ports, vertically for top/bottom boundary ports
+    const onLeft = port.x <= 1;
+    const onRight = port.x >= comp.width - 1;
+    const onTop = port.y <= 1;
+    const onBottom = port.y >= comp.height - 1;
+
+    let bestDist = Infinity;
+    let target: Point2D | null = null;
+    const snapAxis = (horiz: boolean, fromSide: 'left' | 'right' | 'top' | 'bottom'): void => {
+      for (const [a, b] of segs) {
+        const d = distToSeg(port, a, b);
+        // Check segment intersects the inward ray from port
+        if (horiz) {
+          const y = port.y;
+          const minY = Math.min(a.y, b.y);
+          const maxY = Math.max(a.y, b.y);
+          if (y < minY - 1.5 || y > maxY + 1.5) continue;
+          const t = Math.abs(b.y - a.y) < 1e-4 ? 0 : (y - a.y) / (b.y - a.y);
+          const ix = a.x + t * (b.x - a.x);
+          const valid =
+            fromSide === 'left'
+              ? ix >= port.x && ix <= comp.width * 0.85
+              : ix <= port.x && ix >= comp.width * 0.15;
+          const rayLen = Math.abs(ix - port.x);
+          if (valid && rayLen < bestDist) {
+            bestDist = rayLen;
+            target = { x: ix, y };
+          }
+        } else {
+          const x = port.x;
+          const minX = Math.min(a.x, b.x);
+          const maxX = Math.max(a.x, b.x);
+          if (x < minX - 1.5 || x > maxX + 1.5) continue;
+          const t = Math.abs(b.x - a.x) < 1e-4 ? 0 : (x - a.x) / (b.x - a.x);
+          const iy = a.y + t * (b.y - a.y);
+          const valid =
+            fromSide === 'top'
+              ? iy >= port.y && iy <= comp.height * 0.85
+              : iy <= port.y && iy >= comp.height * 0.15;
+          const rayLen = Math.abs(iy - port.y);
+          if (valid && rayLen < bestDist) {
+            bestDist = rayLen;
+            target = { x, y: iy };
+          }
+        }
+        if (d < minD) minD = d;
+      }
+    };
+
+    if (onLeft) snapAxis(true, 'left');
+    else if (onRight) snapAxis(true, 'right');
+    else if (onTop) snapAxis(false, 'top');
+    else if (onBottom) snapAxis(false, 'bottom');
+
+    if (!target) {
+      // Fallback: connect to nearest primitive point if reasonably close
+      let nearest: Point2D | null = null;
+      let nd = 28;
+      for (const q of pts) {
+        const d = Math.hypot(q.x - port.x, q.y - port.y);
+        if (d < nd) {
+          nd = d;
+          nearest = q;
+        }
+      }
+      target = nearest;
+    }
+
+    if (target && Math.hypot(target.x - port.x, target.y - port.y) > 1.5 && Math.hypot(target.x - port.x, target.y - port.y) < 32) {
+      const pType = port.type;
+      const stubColor =
+        pType === 'electric' || pType === 'signal' || pType === 'digital' ? theme.elecWire : theme.symbolStroke;
+      extra.push(
+        vLine(port.x, port.y, target.x, target.y, {
+          stroke: stubColor,
+          strokeWidth: 1.15,
+        }),
+      );
+    }
+  }
+  return extra.length > 0 ? [...extra, ...prims] : prims;
+}
+
+export function buildElectricPrimitives(
+  comp: ComponentInstance,
+  state?: ComponentRuntimeState,
+  theme: SchematicTheme = LIGHT_THEME,
+): VectorPrimitive[] {
+  return addBoundaryLeadStubs(comp, buildElectricCorePrimitives(comp, state, theme), theme);
 }
 
 // Re-export helper used in tests

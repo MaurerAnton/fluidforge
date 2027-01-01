@@ -56,6 +56,12 @@ function fmtVal(val: number | undefined, unit: string, decimals = 1): string | u
   return formatMeasurement(val, unit, decimals);
 }
 
+/** Compact numeric readout for tight symbol badges (avoids clipped units like "6.0 bar"). */
+function fmtShort(val: number | undefined, unit: string, decimals = 1): string | undefined {
+  if (val === undefined || !Number.isFinite(val)) return undefined;
+  return `${val.toFixed(decimals)} ${unit}`.replace(/^-0\.0\s/, '0.0 ');
+}
+
 /**
  * Draw an exhaust triangle (hollow triangle with short base bar or pointing port).
  */
@@ -113,6 +119,7 @@ export function drawPressureGaugeDial(
   maxBar: number,
   theme: SchematicTheme,
   sw = 1.3,
+  bottomY?: number,
 ): VectorPrimitive[] {
   const prims: VectorPrimitive[] = [];
   prims.push(
@@ -155,18 +162,30 @@ export function drawPressureGaugeDial(
       strokeWidth: 1,
     }),
   );
+  // Manometer stem connecting bottom inlet port (cx, bottomY) directly to dial rim
+  if (bottomY !== undefined && bottomY > cy + r + 0.5) {
+    prims.push(
+      vLine(cx, cy + r, cx, bottomY, { stroke: theme.wireWorking, strokeWidth: sw * 1.15 }),
+      vCircle(cx, cy + r, 1.6, { stroke: theme.wireWorking, fill: theme.symbolFill, strokeWidth: 0.8 }),
+    );
+  }
+
   if (pressureBar !== undefined && Number.isFinite(pressureBar)) {
-    const lbl = fmtVal(pressureBar, 'bar', 1);
+    const lbl = fmtShort(pressureBar, 'bar', 1);
     if (lbl) {
-      prims.push(
-        vText(cx, cy + r + 3.5, lbl, {
-          fontSize: 6.5,
-          align: 'center',
-          baseline: 'top',
-          color: theme.textPrimary,
-          bold: true,
-        }),
-      );
+      prims.push({
+        kind: 'text',
+        x: cx,
+        y: cy + r * 0.22,
+        text: lbl,
+        fontSize: 3.2,
+        align: 'center',
+        baseline: 'middle',
+        color: theme.textPrimary,
+        bold: true,
+        maxWidth: Math.max(14, r * 1.85),
+        halo: true,
+      });
     }
   }
   return prims;
@@ -675,6 +694,41 @@ export function buildDirectionalValvePrimitives(ctx: SymbolBuildContext, hydraul
     }
   }
 
+  // External port stubs connecting catalog port coordinates straight into outer switching boxes
+  if (cfg.ways >= 3) {
+    const primsStubColor = stroke;
+    const leftBoxCx = leftX + boxW * 0.5;
+    const rightBoxCx = leftX + (positions - 1) * boxW + boxW * 0.5;
+    const portStubs: Array<{ px: number; py: number; bx: number; by: number }> = [];
+    if (cfg.ways === 5) {
+      portStubs.push(
+        { px: 0, py: h * 0.24, bx: leftBoxCx, by: topY },
+        { px: 0, py: h * 0.76, bx: leftBoxCx, by: topY + boxH },
+        { px: 0, py: h * 0.5, bx: leftX, by: topY + boxH * 0.5 },
+        { px: w, py: h * 0.24, bx: rightBoxCx, by: topY },
+        { px: w, py: h * 0.76, bx: rightBoxCx, by: topY + boxH },
+      );
+    } else if (cfg.ways === 4) {
+      portStubs.push(
+        { px: 0, py: h * 0.28, bx: leftBoxCx, by: topY },
+        { px: w, py: h * 0.28, bx: rightBoxCx, by: topY },
+        { px: 0, py: h * 0.74, bx: leftBoxCx, by: topY + boxH },
+        { px: w, py: h * 0.74, bx: rightBoxCx, by: topY + boxH },
+      );
+    } else if (cfg.ways === 3) {
+      portStubs.push(
+        { px: 0, py: h * 0.34, bx: leftX, by: topY + boxH * 0.5 },
+        { px: w, py: h * 0.34, bx: leftX + totalW, by: topY + boxH * 0.5 },
+        { px: w, py: h * 0.72, bx: rightBoxCx, by: topY + boxH },
+      );
+    }
+    for (const st of portStubs) {
+      if (Math.hypot(st.px - st.bx, st.py - st.by) > 2.5) {
+        prims.push(vLine(st.px, st.py, st.bx, st.by, { stroke: primsStubColor, strokeWidth: sw * 0.95 }));
+      }
+    }
+  }
+
   // Proportional parallel control lines and sliding spool cursor
   if (cfg.proportional) {
     const lineY1 = topY - boxH * 0.78;
@@ -695,22 +749,30 @@ export function buildDirectionalValvePrimitives(ctx: SymbolBuildContext, hydraul
     );
   }
 
-  // Port designation labels around valves
+  // Port designation labels positioned right next to actual left/right port stubs
   if (cfg.ways >= 3) {
-    const pTxt = `P`;
-    const rTxt = cfg.ways >= 5 ? `R` : `T`;
-    prims.push(
-      vText(cx - 3, topY + boxH + 8, pTxt, {
-        fontSize: 5.5,
-        align: 'right',
-        color: theme.textMuted,
-      }),
-      vText(cx + 3, topY + boxH + 8, rTxt, {
-        fontSize: 5.5,
-        align: 'left',
-        color: theme.textMuted,
-      }),
-    );
+    if (cfg.ways === 5) {
+      prims.push(
+        vText(2.5, h * 0.24 + 1.5, '4', { fontSize: 4.2, align: 'left', baseline: 'top', color: theme.textMuted, bold: true }),
+        vText(2.5, h * 0.76 - 1.5, '2', { fontSize: 4.2, align: 'left', baseline: 'bottom', color: theme.textMuted, bold: true }),
+        vText(2.5, h * 0.5, '1', { fontSize: 4.2, align: 'left', baseline: 'middle', color: theme.textMuted, bold: true }),
+        vText(w - 2.5, h * 0.24 + 1.5, '5', { fontSize: 4.2, align: 'right', baseline: 'top', color: theme.textMuted, bold: true }),
+        vText(w - 2.5, h * 0.76 - 1.5, '3', { fontSize: 4.2, align: 'right', baseline: 'bottom', color: theme.textMuted, bold: true }),
+      );
+    } else if (cfg.ways === 4) {
+      prims.push(
+        vText(2.5, h * 0.28 + 1.5, '4', { fontSize: 4.2, align: 'left', baseline: 'top', color: theme.textMuted, bold: true }),
+        vText(w - 2.5, h * 0.28 + 1.5, '2', { fontSize: 4.2, align: 'right', baseline: 'top', color: theme.textMuted, bold: true }),
+        vText(2.5, h * 0.74 - 1.5, '1', { fontSize: 4.2, align: 'left', baseline: 'bottom', color: theme.textMuted, bold: true }),
+        vText(w - 2.5, h * 0.74 - 1.5, '3', { fontSize: 4.2, align: 'right', baseline: 'bottom', color: theme.textMuted, bold: true }),
+      );
+    } else if (cfg.ways === 3) {
+      prims.push(
+        vText(2.5, h * 0.34, '1', { fontSize: 4.2, align: 'left', baseline: 'middle', color: theme.textMuted, bold: true }),
+        vText(w - 2.5, h * 0.34, '2', { fontSize: 4.2, align: 'right', baseline: 'middle', color: theme.textMuted, bold: true }),
+        vText(w - 2.5, h * 0.72, '3', { fontSize: 4.2, align: 'right', baseline: 'middle', color: theme.textMuted, bold: true }),
+      );
+    }
   }
 
   // Left & Right actuation symbols
@@ -721,13 +783,19 @@ export function buildDirectionalValvePrimitives(ctx: SymbolBuildContext, hydraul
 
   // Live flow/state overlay badge
   if (state?.flowLMin !== undefined && Number.isFinite(state.flowLMin) && Math.abs(state.flowLMin) > 0.1) {
-    prims.push(
-      vText(cx, topY - 12, `${state.flowLMin.toFixed(0)} L/min`, {
-        fontSize: 5.8,
-        align: 'center',
-        color: theme.wireWorking,
-      }),
-    );
+    prims.push({
+      kind: 'text',
+      x: cx,
+      y: topY - 4.5,
+      text: `${state.flowLMin.toFixed(0)} L/min`,
+      fontSize: 3.8,
+      align: 'center',
+      baseline: 'bottom',
+      color: theme.wireWorking,
+      bold: true,
+      maxWidth: Math.max(36, totalW),
+      halo: true,
+    });
   }
 
   return prims;
@@ -902,13 +970,18 @@ function buildCylinder(ctx: SymbolBuildContext, acting: CylinderActing): VectorP
     }
 
     if (state?.positionMm !== undefined) {
-      prims.push(
-        vText(w / 2, h * 0.92, `${state.positionMm.toFixed(1)} / ${totalStrokeMm.toFixed(0)} mm`, {
-          fontSize: 5.8,
-          align: 'center',
-          color: theme.textPrimary,
-        }),
-      );
+      prims.push({
+        kind: 'text',
+        x: w / 2,
+        y: h * 0.92,
+        text: `${state.positionMm.toFixed(1)} / ${totalStrokeMm.toFixed(0)} mm`,
+        fontSize: 4.0,
+        align: 'center',
+        color: theme.textPrimary,
+        bold: true,
+        maxWidth: Math.max(32, w * 0.78),
+        halo: true,
+      });
     }
     return prims;
   }
@@ -932,6 +1005,16 @@ function buildCylinder(ctx: SymbolBuildContext, acting: CylinderActing): VectorP
 
   // Barrel outline
   prims.push(vRect(barrelX, barrelY, barrelW, barrelH, { stroke, fill: 'none', strokeWidth: sw }));
+
+  // External port stubs from catalog port coordinates (left edge) directly into barrel
+  if (isSingle) {
+    prims.push(vLine(0, barrelCy, barrelX, barrelCy, { stroke: theme.wireWorking, strokeWidth: sw * 1.15 }));
+  } else {
+    prims.push(
+      vLine(0, h * 0.24, barrelX + 4, barrelY, { stroke: theme.wireWorking, strokeWidth: sw * 1.15 }),
+      vLine(0, h * 0.78, barrelX + 4, barrelY + barrelH, { stroke: theme.wireWorking, strokeWidth: sw * 1.15 }),
+    );
+  }
 
   // Cushioning blocks at barrel ends if configured
   const hasCushion = (cfg?.cushioningLengthMm ?? 0) > 0;
@@ -974,21 +1057,9 @@ function buildCylinder(ctx: SymbolBuildContext, acting: CylinderActing): VectorP
     if (springCx2 > springCx1 + 2) {
       prims.push(...drawSpring(springCx1, barrelCy, springCx2, barrelCy, 4, barrelH * 0.24, stroke, sw * 0.9));
     }
-    // Single port on chamber A (left top)
-    prims.push(
-      vLine(barrelX + 6, barrelY, barrelX + 6, h * 0.08, { stroke: theme.wireWorking, strokeWidth: 1.1 }),
-    );
-  } else {
-    // Port stubs A (left) & B (right)
-    prims.push(
-      vLine(barrelX + 6, barrelY, barrelX + 6, h * 0.08, { stroke: theme.wireWorking, strokeWidth: 1.1 }),
-      vLine(barrelX + barrelW - 6, barrelY, barrelX + barrelW - 6, h * 0.08, { stroke: theme.wireWorking, strokeWidth: 1.1 }),
-      vText(barrelX + 6, h * 0.07, 'A', { fontSize: 5.5, align: 'center', baseline: 'bottom', color: theme.textMuted }),
-      vText(barrelX + barrelW - 6, h * 0.07, 'B', { fontSize: 5.5, align: 'center', baseline: 'bottom', color: theme.textMuted }),
-    );
   }
 
-  if (cfg && cfg.markers.length > 0) {
+  if (cfg && (cfg.magneticPiston || cfg.markers.length > 0) && !(cfg.markers.length === 2 && cfg.markers[0]?.label === 'Retracted' && cfg.markers[1]?.label === 'Extended')) {
     prims.push(
       ...drawDistanceMarkersOnCylinder(
         barrelX + 5,
@@ -1002,13 +1073,18 @@ function buildCylinder(ctx: SymbolBuildContext, acting: CylinderActing): VectorP
   }
 
   if (state?.positionMm !== undefined) {
-    prims.push(
-      vText(w / 2, h * 0.92, `${state.positionMm.toFixed(1)} mm`, {
-        fontSize: 5.8,
-        align: 'center',
-        color: theme.textPrimary,
-      }),
-    );
+    prims.push({
+      kind: 'text',
+      x: w / 2,
+      y: h * 0.92,
+      text: `${state.positionMm.toFixed(1)} mm`,
+      fontSize: 4.1,
+      align: 'center',
+      color: theme.textPrimary,
+      bold: true,
+      maxWidth: Math.max(32, w * 0.78),
+      halo: true,
+    });
   }
 
   return prims;
@@ -1020,28 +1096,31 @@ function buildCylinder(ctx: SymbolBuildContext, acting: CylinderActing): VectorP
 
 function buildAirSupply(ctx: SymbolBuildContext): VectorPrimitive[] {
   const { w, h, stroke, sw, theme } = ctx;
-  const cx = w / 2;
-  const cy = h * 0.56;
+  const cy = h * 0.5;
+  const cx = w * 0.44;
+  const r = Math.min(w, h) * 0.28;
   const prims: VectorPrimitive[] = [];
-  // Inverted hollow triangle (ISO 1219-1 pneumatic air supply)
+  // ISO 1219-1 compressed air supply: hollow triangle pointing outward with stem to port (w, h/2)
   prims.push(
-    vLine(cx, h * 0.08, cx, cy - 6, { stroke, strokeWidth: sw * 1.2 }),
-    ...drawSupplyTriangle(cx, cy, 0, stroke, false, Math.min(w, h) * 0.34, sw * 1.3),
-    vCircle(cx, h * 0.08, 1.8, { stroke, fill: theme.symbolFill, strokeWidth: sw }),
+    vLine(cx, cy, w - 4, cy, { stroke, strokeWidth: sw * 1.25 }),
+    ...drawSupplyTriangle(cx, cy, 0, stroke, false, r, sw * 1.3),
+    vCircle(w - 4, cy, 1.8, { stroke, fill: theme.symbolFill, strokeWidth: sw }),
   );
   return prims;
 }
 
 function buildFrlUnit(ctx: SymbolBuildContext, simplified: boolean): VectorPrimitive[] {
-  const { w, h, stroke, sw, theme, state } = ctx;
+  const { w, h, stroke, sw, theme } = ctx;
   const prims: VectorPrimitive[] = [];
-  const cy = h * 0.46;
-  const cx = w / 2;
+  const cy = h * 0.5;
 
   if (simplified) {
-    // Diamond filter + regulator arrow
+    const cx = w * 0.5;
     const r = Math.min(w, h) * 0.34;
     prims.push(
+      // Inlet/outlet stems to ports 1 (0, h/2) and 2 (w, h/2)
+      vLine(0, cy, cx - r, cy, { stroke, strokeWidth: sw * 1.15 }),
+      vLine(cx + r, cy, w, cy, { stroke, strokeWidth: sw * 1.15 }),
       vPoly(
         [
           { x: cx, y: cy - r },
@@ -1052,95 +1131,72 @@ function buildFrlUnit(ctx: SymbolBuildContext, simplified: boolean): VectorPrimi
         true,
         { stroke, fill: theme.symbolFill, strokeWidth: sw },
       ),
-      // Dashed filter diagonal
       vLine(cx - r * 0.35, cy + r * 0.35, cx + r * 0.35, cy - r * 0.35, {
         stroke,
         strokeWidth: sw * 0.85,
         dash: [2.5, 1.8],
       }),
-      // Flow arrow through diamond
-      ...directedArrow(cx, cy - r - 4, cx, cy + r + 6, stroke, true, sw, 3.2),
-      // Pressure gauge stub on right
-      vLine(cx + r * 0.5, cy - r * 0.5, w - 4, cy - r * 0.5, { stroke, strokeWidth: sw * 0.9 }),
-      vCircle(w - 4, cy - r * 0.5, 3.8, { stroke, fill: theme.symbolFill, strokeWidth: sw * 0.9 }),
+      ...directedArrow(cx - r * 0.5, cy, cx + r * 0.5, cy, stroke, true, sw, 2.8),
     );
   } else {
-    // Full 3-stage FRL: Filter (diamond) -> Regulator (box+spring+gauge) -> Lubricator (circle/drop)
-    const stageY = cy;
-    const filterX = w * 0.24;
-    const regX = w * 0.52;
-    const lubX = w * 0.8;
-    const mainLineY = h * 0.28;
-    const r = 8.5;
+    // Horizontal 3-stage FRL: Inlet(0, cy) -> Filter -> Regulator -> Lubricator -> Outlet(w, cy) + Drain(w/2, h)
+    const filterX = w * 0.22;
+    const regX = w * 0.50;
+    const lubX = w * 0.78;
+    const r = Math.min(h * 0.22, 8.5);
 
-    // Inlet & outlet stems
     prims.push(
-      vLine(w * 0.08, mainLineY, w * 0.92, mainLineY, { stroke, strokeWidth: sw }),
-      vLine(w * 0.08, mainLineY, w * 0.08, h * 0.06, { stroke, strokeWidth: sw }),
-      vLine(w * 0.92, mainLineY, w * 0.92, h * 0.06, { stroke, strokeWidth: sw }),
-      vLine(filterX, mainLineY, filterX, stageY - r, { stroke, strokeWidth: sw }),
-      vLine(regX, mainLineY, regX, stageY - r * 0.65, { stroke, strokeWidth: sw }),
-      vLine(lubX, mainLineY, lubX, stageY - r, { stroke, strokeWidth: sw }),
+      // Horizontal main bus connecting port 1 (0, h/2) -> port 2 (w, h/2)
+      vLine(0, cy, w, cy, { stroke, strokeWidth: sw * 1.15 }),
+      // Drain drop line from filter bowl down to port 3 (w/2, h)
+      vLine(filterX, cy + r + 7, filterX, h * 0.88, { stroke, strokeWidth: sw * 0.85 }),
+      vLine(filterX, h * 0.88, w * 0.5, h * 0.88, { stroke, strokeWidth: sw * 0.85 }),
+      vLine(w * 0.5, h * 0.88, w * 0.5, h, { stroke, strokeWidth: sw * 0.85 }),
     );
 
     // 1) Filter diamond + water bowl
     prims.push(
       vPoly(
         [
-          { x: filterX, y: stageY - r },
-          { x: filterX + r, y: stageY },
-          { x: filterX, y: stageY + r },
-          { x: filterX - r, y: stageY },
+          { x: filterX, y: cy - r },
+          { x: filterX + r, y: cy },
+          { x: filterX, y: cy + r },
+          { x: filterX - r, y: cy },
         ],
         true,
         { stroke, fill: theme.symbolFill, strokeWidth: sw },
       ),
-      vLine(filterX - r * 0.45, stageY + r * 0.45, filterX + r * 0.45, stageY - r * 0.45, {
+      vLine(filterX - r * 0.45, cy + r * 0.45, filterX + r * 0.45, cy - r * 0.45, {
         stroke,
         strokeWidth: sw * 0.85,
         dash: [2, 1.5],
       }),
-      // Drain bowl below
-      vLine(filterX, stageY + r, filterX, stageY + r + 7, { stroke, strokeWidth: sw * 0.85 }),
-      vCircle(filterX, stageY + r + 8.5, 1.6, { stroke, fill: theme.wireLowPressure, strokeWidth: 0.8 }),
+      vLine(filterX, cy + r, filterX, cy + r + 7, { stroke, strokeWidth: sw * 0.85 }),
+      vCircle(filterX, cy + r + 8.5, 1.6, { stroke, fill: theme.wireLowPressure, strokeWidth: 0.8 }),
     );
 
-    // 2) Regulator square + spring + gauge
-    const regR = 8;
+    // 2) Regulator square + spring + adjustment arrow
+    const regR = 7.5;
     prims.push(
-      vRect(regX - regR, stageY - regR, regR * 2, regR * 2, { stroke, fill: theme.symbolFill, strokeWidth: sw }),
-      ...directedArrow(regX, stageY - regR, regX, stageY + regR, stroke, true, sw, 2.8),
-      vLine(regX - regR, stageY, regX + regR, stageY, { stroke, strokeWidth: sw * 0.9 }),
-      ...drawSpring(regX + regR, stageY, regX + regR + 9, stageY, 3, 3.2, stroke, sw * 0.85),
-      ...directedArrow(regX + regR + 2, stageY + 5, regX + regR + 2, stageY - 6, stroke, true, 1, 2.5),
+      vRect(regX - regR, cy - regR, regR * 2, regR * 2, { stroke, fill: theme.symbolFill, strokeWidth: sw }),
+      ...directedArrow(regX, cy - regR, regX, cy + regR, stroke, true, sw, 2.8),
+      ...drawSpring(regX + regR, cy, regX + regR + 7, cy, 3, 2.8, stroke, sw * 0.85),
     );
 
-    // 3) Lubricator (circle with oil droplet)
-    const lubR = 8.5;
+    // 3) Lubricator (circle with oil droplet) + drain drop
+    const lubR = 7.5;
     prims.push(
-      vCircle(lubX, stageY, lubR, { stroke, fill: theme.symbolFill, strokeWidth: sw }),
+      vCircle(lubX, cy, lubR, { stroke, fill: theme.symbolFill, strokeWidth: sw }),
       vPoly(
         [
-          { x: lubX, y: stageY - 4.8 },
-          { x: lubX + 2.8, y: stageY + 1 },
-          { x: lubX, y: stageY + 4.5 },
-          { x: lubX - 2.8, y: stageY + 1 },
+          { x: lubX, y: cy - 4.2 },
+          { x: lubX + 2.4, y: cy + 0.8 },
+          { x: lubX, y: cy + 3.8 },
+          { x: lubX - 2.4, y: cy + 0.8 },
         ],
         true,
         { stroke: theme.warningColor, fill: theme.energizedFill, strokeWidth: 1 },
       ),
-      vLine(lubX, stageY + lubR, lubX, stageY + lubR + 6, { stroke, strokeWidth: sw * 0.85 }),
-      vCircle(lubX, stageY + lubR + 7.5, 1.6, { stroke, fill: theme.warningColor, strokeWidth: 0.8 }),
-    );
-  }
-
-  if (state?.pressureBar !== undefined) {
-    prims.push(
-      vText(cx, h * 0.94, fmtVal(state.pressureBar, 'bar', 1) ?? '', {
-        fontSize: 5.8,
-        align: 'center',
-        color: theme.textPrimary,
-      }),
     );
   }
   return prims;
@@ -2157,7 +2213,7 @@ export function buildPneumaticPrimitives(
 
     // Sensors & gauges
     case 'pneu.manometer':
-      return drawPressureGaugeDial(w / 2, h * 0.44, Math.min(w, h) * 0.34, state?.pressureBar, 10, theme, 1.3);
+      return drawPressureGaugeDial(w / 2, h * 0.42, Math.min(w, h) * 0.34, state?.pressureBar, 10, theme, 1.3, h);
     case 'pneu.flowmeter':
       return buildFlowmeter(ctx, false);
     case 'pneu.pressure_sensor':

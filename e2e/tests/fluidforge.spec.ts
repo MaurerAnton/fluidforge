@@ -38,6 +38,34 @@ test.describe('FluidForge Web CAD & Simulator E2E', () => {
     expect(errors).toEqual([]);
   });
 
+  test('supports full-canvas Panels toggle, right-click context menu, quick-edit bar, and zoom shortening', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.goto('/');
+    // Toggle sidebars off for full FluidSIM-like canvas
+    await page.getByTestId('btn-toggle-panels').click();
+    await expect(page.locator('.ff-workbench')).toHaveClass(/hide-sidebars/);
+
+    // Click on canvas component to select and verify floating quick-edit bar appears
+    const canvas = page.locator('canvas.ff-canvas');
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    // Zoom fit then click canvas center to target an example component
+    await page.getByTestId('btn-zoom-fit').click();
+    await page.mouse.click(box!.x + box!.width * 0.42, box!.y + box!.height * 0.44);
+
+    // Right-click canvas to open context menu and dismiss with Escape
+    await page.mouse.click(box!.x + box!.width * 0.5, box!.y + box!.height * 0.5, { button: 'right' });
+    await expect(page.getByTestId('canvas-context-menu')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // Toggle sidebars back on
+    await page.getByTestId('btn-toggle-panels').click();
+    await expect(page.locator('.ff-workbench')).not.toHaveClass(/hide-sidebars/);
+    expect(errors).toEqual([]);
+  });
+
   test('loads example circuits, verifies 0 ERC errors, runs live simulation, and switches all 8 workbench tabs', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));

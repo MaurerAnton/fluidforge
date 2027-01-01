@@ -14,6 +14,7 @@ import {
   createEmptyProject,
   defaultCylinder,
   defaultValve,
+  fitDrawingFrameToContent,
   getComponentSpec,
 } from '../../core/src/index.ts';
 import type { ExampleEntry } from './pneumatics_hydraulics.ts';
@@ -295,6 +296,7 @@ function buildElectropneumaticLatch(): FluidForgeProject {
   addWire(ctx, 'electric', ['cmp-bg1', '2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
   addWire(ctx, 'electric', ['cmp-bg1', '3'], ['cmp-0v', 'L-'], { label: 'HomeSenseRef', wireColor: '#6366f1' });
 
+  ctx.project.pages[0]!.drawingFrame = fitDrawingFrameToContent(ctx.project.pages[0]!);
   return ctx.project;
 }
 
@@ -482,6 +484,7 @@ function buildElectropneumaticSequence(): FluidForgeProject {
     addWire(ctx, 'electric', [bgId, '2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
   }
 
+  ctx.project.pages[0]!.drawingFrame = fitDrawingFrameToContent(ctx.project.pages[0]!);
   return ctx.project;
 }
 
@@ -558,6 +561,7 @@ function buildElecRcOscilloscope(): FluidForgeProject {
   addWire(ctx, 'signal', ['cmp-r1', '2'], ['cmp-os-rc', 'SIG'], { label: 'CH2_Vc', lineStyle: 'signal' });
   addWire(ctx, 'signal', ['cmp-rled', '1'], ['cmp-os-out', 'SIG'], { label: 'CH3_Vled', lineStyle: 'signal' });
 
+  ctx.project.pages[0]!.drawingFrame = fitDrawingFrameToContent(ctx.project.pages[0]!);
   return ctx.project;
 }
 
@@ -625,6 +629,7 @@ function buildElecMotorSafety(): FluidForgeProject {
   addWire(ctx, 'electric', ['cmp-motor', '-'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
   addWire(ctx, 'electric', ['cmp-lamp', '2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
 
+  ctx.project.pages[0]!.drawingFrame = fitDrawingFrameToContent(ctx.project.pages[0]!);
   return ctx.project;
 }
 
@@ -694,6 +699,7 @@ function buildDigitalLogoCounter(): FluidForgeProject {
   addWire(ctx, 'digital', ['cmp-cnt', 'OUT'], ['cmp-seg', 'C'], { label: 'B2', lineStyle: 'digital' });
   addWire(ctx, 'digital', ['cmp-and', 'OUT'], ['cmp-seg', 'D'], { label: 'B3', lineStyle: 'digital' });
 
+  ctx.project.pages[0]!.drawingFrame = fitDrawingFrameToContent(ctx.project.pages[0]!);
   return ctx.project;
 }
 
@@ -944,6 +950,7 @@ function buildGrafcetHandling(): FluidForgeProject {
     addWire(ctx, 'electric', [bgId, '2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
   }
 
+  ctx.project.pages[0]!.drawingFrame = fitDrawingFrameToContent(ctx.project.pages[0]!);
   return ctx.project;
 }
 

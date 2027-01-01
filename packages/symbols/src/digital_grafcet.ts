@@ -623,21 +623,26 @@ function buildGrafcetStep(
   }
 
   // Step name (from description or params)
-  const stepLabel =
+  const rawStepLabel =
     comp.description && comp.description.trim().length > 0
       ? comp.description.trim()
       : typeof comp.params['stepName'] === 'string'
         ? comp.params['stepName']
         : comp.designation;
-  prims.push(
-    vText(cx, cy, stepLabel, {
-      fontSize: 8,
-      align: 'center',
-      baseline: 'middle',
-      color: active ? theme.grafcetActive : theme.textPrimary,
-      bold: true,
-    }),
-  );
+  // Keep label crisp & short (e.g. "S0" or "12") rather than repeating full "Step 12: Initial idle state"
+  const stepLabel = rawStepLabel.length > 8 ? rawStepLabel.replace(/^Step\s*/i, '').slice(0, 6) : rawStepLabel;
+  prims.push({
+    kind: 'text',
+    x: cx,
+    y: cy,
+    text: stepLabel,
+    fontSize: Math.min(7.2, side * 0.32),
+    align: 'center',
+    baseline: 'middle',
+    color: active ? theme.grafcetActive : theme.textPrimary,
+    bold: true,
+    maxWidth: side - 4,
+  });
 
   // Active token dot (solid red/green dot) + live step timer badge
   if (active) {
@@ -697,23 +702,27 @@ function buildGrafcetTransition(
 
   // Transition name on left, boolean condition expression on right
   prims.push(
-    vText(cx - barHalf - 3, cy, transName, {
-      fontSize: 6.5,
+    vText(cx - barHalf - 2.5, cy, transName, {
+      fontSize: 4.1,
       align: 'right',
       baseline: 'middle',
       color: theme.textSecondary,
       bold: true,
+      maxWidth: 18,
     }),
   );
   if (condExpr.length > 0) {
-    prims.push(
-      vText(cx + barHalf + 3, cy, condExpr, {
-        fontSize: 6.2,
-        align: 'left',
-        baseline: 'middle',
-        color: satisfied ? theme.grafcetActive : theme.textPrimary,
-      }),
-    );
+    prims.push({
+      kind: 'text',
+      x: cx + barHalf + 2.5,
+      y: cy,
+      text: condExpr,
+      fontSize: 4.2,
+      align: 'left',
+      baseline: 'middle',
+      color: satisfied ? theme.grafcetActive : theme.textPrimary,
+      maxWidth: Math.max(28, w - barHalf - 5),
+    });
   }
   return prims;
 }
@@ -735,12 +744,14 @@ function buildGrafcetAction(
 
   const qualifier =
     typeof comp.params['qualifier'] === 'string' ? comp.params['qualifier'] : '';
+  const actionCode = typeof comp.params['actionCode'] === 'string' ? comp.params['actionCode'].trim() : '';
+  const actionVar = typeof comp.params['var'] === 'string' ? comp.params['var'].trim() : '';
   const actionText =
     typeof comp.params['action'] === 'string'
       ? comp.params['action']
-      : comp.description ?? comp.designation;
+      : actionCode || actionVar || comp.designation;
 
-  const fullText = qualifier ? `${qualifier}${actionText}` : actionText;
+  const fullText = qualifier ? `${qualifier}: ${actionText}` : actionText;
 
   const prims: VectorPrimitive[] = [
     // Left attachment stem (connected to step on left)
@@ -750,13 +761,18 @@ function buildGrafcetAction(
       fill: active ? theme.activeActionFill : theme.symbolFill,
       strokeWidth: active ? sw * 1.45 : sw * 1.15,
     }),
-    vText(boxX + boxW / 2, h / 2, fullText, {
-      fontSize: 6.8,
+    {
+      kind: 'text',
+      x: boxX + boxW / 2,
+      y: h / 2,
+      text: fullText,
+      fontSize: Math.min(4.6, boxH * 0.34),
       align: 'center',
       baseline: 'middle',
       color: active ? theme.grafcetActive : theme.textPrimary,
       bold: active,
-    }),
+      maxWidth: Math.max(16, boxW - 4),
+    },
   ];
 
   if (active) {
@@ -883,12 +899,13 @@ function buildGrafcetPlcIoRack(
       fill: theme.frameLabelFill,
       strokeWidth: 1,
     }),
-    vText(w / 2, 8.5, count === 8 ? 'PLC I/O 8I / 8Q' : 'PLC I/O 16I / 16Q', {
-      fontSize: 6.4,
+    vText(w / 2, 8.5, count === 8 ? 'PLC 8I/8Q' : 'PLC 16I/16Q', {
+      fontSize: 4.8,
       align: 'center',
       baseline: 'middle',
       color: theme.textPrimary,
       bold: true,
+      maxWidth: Math.max(30, w - 8),
     }),
   );
 

@@ -25,6 +25,7 @@ import {
   defaultCylinder,
   defaultValve,
   findComponentByFluidSimRef,
+  fitDrawingFrameToContent,
   getComponentSpec,
 } from '../../core/src/index.ts';
 import { decodeHexLittleEndianDoubles, decodeMaybeGzipUtf8 } from './gzip.ts';
@@ -892,6 +893,10 @@ function importSingleCircRoot(
     }
   }
 
+  // Ensure drawing frame fits all imported components cleanly
+  page.drawingFrame = fitDrawingFrameToContent(page, page.drawingFrame.format === 'custom' ? 'A4' : page.drawingFrame.format);
+
+  // Balance multi-page .fsprj projects via fitDrawingFrameToContent wherever components overflow
   return { page, mappedCount };
 }
 

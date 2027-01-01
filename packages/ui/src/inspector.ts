@@ -11,6 +11,7 @@ import type {
 } from '../../core/src/types.ts';
 import {
   buildValveBoxes,
+  fitDrawingFrameToContent,
   getComponentSpec,
   PAPER_DIMENSIONS,
 } from '../../core/src/index.ts';
@@ -553,6 +554,21 @@ function renderProjectPageInspector(
             }
           )
         ),
+      ]),
+      el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:6px;' }, [
+        el('span', { style: 'font-size:11px;color:var(--text-muted);font-family:var(--font-mono);' }, [
+          `${frame.widthMm} × ${frame.heightMm} mm`,
+        ]),
+        (() => {
+          const fitBtn = el('button', { class: 'ff-btn', style: 'padding:2px 8px;font-size:11px;' }, ['Fit Frame to Content']);
+          fitBtn.addEventListener('click', () => {
+            callbacks.onMutateProject('Fit frame to content', (proj) => {
+              const p = proj.pages.find((x) => x.id === page.id);
+              if (p) p.drawingFrame = fitDrawingFrameToContent(p);
+            });
+          });
+          return fitBtn;
+        })(),
       ]),
     ]),
     el('div', { class: 'ff-section-box' }, [

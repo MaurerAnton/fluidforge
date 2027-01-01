@@ -143,6 +143,63 @@ export function createEmptyPage(overrides?: { id?: string; name?: string; pageNu
   };
 }
 
+/**
+ * Ensures the drawing frame is large enough to contain all page components and annotations
+ * with comfortable ISO border margins and title-block clearance. Picks the smallest standard
+ * ISO paper format (A4..A0 landscape) that fits, or expands a custom frame when larger than A0.
+ */
+export function fitDrawingFrameToContent(page: CircuitPage, minFormat: PaperFormat = 'A3'): DrawingFrame {
+  let maxX = 0;
+  let maxY = 0;
+  let hasContent = false;
+  for (const c of page.components) {
+    hasContent = true;
+    maxX = Math.max(maxX, c.x + c.width);
+    maxY = Math.max(maxY, c.y + c.height);
+  }
+  for (const a of page.annotations) {
+    hasContent = true;
+    maxX = Math.max(maxX, a.x + (a.width ?? 20));
+    maxY = Math.max(maxY, a.y + (a.height ?? 12));
+  }
+
+  const borderPad = 22; // 6mm outer margin + 8mm ISO zone strip + breathing room
+  const titleBlockH = 30;
+  const titleBlockW = 154;
+  const needsX = hasContent ? Math.ceil((maxX + borderPad) / 10) * 10 : 420;
+  const needsY = hasContent ? Math.ceil((maxY + borderPad) / 10) * 10 : 297;
+
+  // Reserve extra bottom clearance if content extends into the bottom-right title block area
+  const contentReachesTitleBand = hasContent && maxX > needsX - titleBlockW - borderPad;
+  const effectiveNeedsY = contentReachesTitleBand ? Math.max(needsY, maxY + titleBlockH + borderPad) : needsY;
+
+  const order: Array<Exclude<PaperFormat, 'custom'>> = ['A4', 'A3', 'A2', 'A1', 'A0'];
+  const startIdx = Math.max(0, order.indexOf(minFormat as Exclude<PaperFormat, 'custom'>));
+
+  let chosenFormat: PaperFormat = 'custom';
+  let chosenW = Math.max(420, needsX);
+  let chosenH = Math.max(297, effectiveNeedsY);
+
+  for (let i = startIdx; i < order.length; i++) {
+    const fmt = order[i]!;
+    const dims = PAPER_DIMENSIONS[fmt].landscape;
+    if (dims.widthMm >= needsX && dims.heightMm >= effectiveNeedsY) {
+      chosenFormat = fmt;
+      chosenW = dims.widthMm;
+      chosenH = dims.heightMm;
+      break;
+    }
+  }
+
+  return createDefaultDrawingFrame({
+    ...page.drawingFrame,
+    format: chosenFormat,
+    orientation: 'landscape',
+    widthMm: chosenW,
+    heightMm: chosenH,
+  });
+}
+
 export function createEmptyProject(overrides?: { name?: string; author?: string; description?: string }): FluidForgeProject {
   const now = new Date().toISOString();
   const firstPage = createEmptyPage({ name: 'Page 1', pageNumber: 1 });

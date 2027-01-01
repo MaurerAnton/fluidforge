@@ -18,6 +18,7 @@ import {
   createEmptyProject,
   defaultCylinder,
   defaultValve,
+  fitDrawingFrameToContent,
   getComponentSpec,
 } from '../../core/src/index.ts';
 import type { ExampleEntry } from './pneumatics_hydraulics.ts';
@@ -535,6 +536,7 @@ function buildPlcStAutomation(): FluidForgeProject {
     sourceText: PRESS_ST_SOURCE,
     ioMapping,
   };
+  ctx.project.pages[0]!.drawingFrame = fitDrawingFrameToContent(ctx.project.pages[0]!);
   ctx.project.pages[0]!.plcPrograms.push(stProgram);
 
   return ctx.project;
@@ -700,6 +702,7 @@ function buildPlcLadderConveyor(): FluidForgeProject {
     ladderRungs,
     ioMapping,
   };
+  ctx.project.pages[0]!.drawingFrame = fitDrawingFrameToContent(ctx.project.pages[0]!);
   ctx.project.pages[0]!.plcPrograms.push(ldProgram);
 
   return ctx.project;
@@ -812,6 +815,7 @@ function buildFaultDiagnosisPneu(): FluidForgeProject {
       description: 'Hidden fault: Throttle-check valve -FCV1 orifice is 92% clogged causing severe extension slowdown/stall.',
     },
   ];
+  ctx.project.pages[0]!.drawingFrame = fitDrawingFrameToContent(ctx.project.pages[0]!);
   ctx.project.pages[0]!.faults.push(...faults);
 
   return ctx.project;
@@ -930,6 +934,7 @@ function buildHydProportionalVel(): FluidForgeProject {
   addWire(ctx, 'electric', ['cmp-pt', 'GND'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
   addWire(ctx, 'electric', ['cmp-sol', 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
 
+  ctx.project.pages[0]!.drawingFrame = fitDrawingFrameToContent(ctx.project.pages[0]!);
   return ctx.project;
 }
 

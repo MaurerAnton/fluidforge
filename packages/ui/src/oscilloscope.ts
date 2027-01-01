@@ -77,18 +77,18 @@ export function renderOscilloscopeCanvas(
 
   // Time axis labels
   ctx.fillStyle = textCol;
-  ctx.font = '10px ui-monospace, monospace';
+  ctx.font = '600 11px "JetBrains Mono", ui-monospace, monospace';
   ctx.textAlign = 'center';
   for (let gx = 0; gx <= 5; gx++) {
     const frac = gx / 5;
     const tVal = tStart + frac * (tEnd - tStart);
-    ctx.fillText(`${tVal.toFixed(2)}s`, padL + frac * plotW, padT + plotH + 14);
+    ctx.fillText(`${tVal.toFixed(2)}s`, padL + frac * plotW, padT + plotH + 15);
   }
 
   const visible = channels.filter((c) => !options.hiddenChannelIds?.has(c.id));
   if (visible.length === 0) {
     ctx.fillStyle = '#94a3b8';
-    ctx.font = '12px system-ui, sans-serif';
+    ctx.font = '500 13px "Inter", "Liberation Sans", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('Run simulation to capture live pressure, position, voltage & current waveforms', padL + plotW / 2, padT + plotH / 2);
     ctx.restore();
@@ -154,7 +154,7 @@ export function renderOscilloscopeCanvas(
 
   // Top legend bar with latest values
   let lx = padL;
-  ctx.font = '11px ui-monospace, monospace';
+  ctx.font = '600 11px "JetBrains Mono", ui-monospace, monospace';
   ctx.textAlign = 'left';
   for (const ch of visible.slice(0, 6)) {
     const last = ch.samples[ch.samples.length - 1];

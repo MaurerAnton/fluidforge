@@ -39,6 +39,8 @@ export interface CanvasCallbacks {
   onMutateProject: (label: string, mutator: (project: FluidForgeProject) => void) => void;
   onSimManualInput: (componentId: string, active: boolean, latched?: boolean) => void;
   onStatusText: (text: string) => void;
+  onContextMenu?: (screen: Point2D, world: Point2D, comp: ComponentInstance | null) => void;
+  onViewChanged?: () => void;
 }
 
 interface PendingWire {
@@ -114,6 +116,44 @@ export class SchematicCanvasController {
     this.render();
   }
 
+  setSelectedComponentIds(ids: string[]): void {
+    this.selectedComponentIds.clear();
+    for (const id of ids) this.selectedComponentIds.add(id);
+    this.selectedComponentId = ids.length > 0 ? ids[ids.length - 1]! : null;
+    this.selectedWireId = null;
+    this.render();
+  }
+
+  cancelTransientState(): void {
+    this.pendingWire = null;
+    this.marquee = null;
+    this.draggingComp = null;
+    this.setTool('select');
+  }
+
+  zoomToSelection(): void {
+    if (this.selectedComponentIds.size === 0) return;
+    const page = this.cb.getActivePage();
+    const comps = page.components.filter((c) => this.selectedComponentIds.has(c.id));
+    if (comps.length === 0) return;
+    const minX = Math.min(...comps.map((c) => c.x));
+    const minY = Math.min(...comps.map((c) => c.y));
+    const maxX = Math.max(...comps.map((c) => c.x + c.width));
+    const maxY = Math.max(...comps.map((c) => c.y + c.height));
+    const rect = this.canvas.getBoundingClientRect();
+    const w = Math.max(240, rect.width);
+    const h = Math.max(160, rect.height);
+    const boxW = Math.max(40, maxX - minX + 24);
+    const boxH = Math.max(30, maxY - minY + 24);
+    this.zoom = Math.max(0.8, Math.min(14, Math.min(w / boxW, h / boxH)));
+    const cxm = (minX + maxX) / 2;
+    const cym = (minY + maxY) / 2;
+    this.offsetX = w / 2 - cxm * this.zoom;
+    this.offsetY = h / 2 - cym * this.zoom;
+    this.cb.onViewChanged?.();
+    this.render();
+  }
+
   getSelectedComponentId(): string | null {
     return this.selectedComponentId;
   }
@@ -175,6 +215,18 @@ export class SchematicCanvasController {
     return Math.round((this.zoom / 3.2) * 100);
   }
 
+  setZoom100(): void {
+    const rect = this.canvas.getBoundingClientRect();
+    const cx = Math.max(100, rect.width / 2);
+    const cy = Math.max(100, rect.height / 2);
+    const world = this.screenToWorld(cx, cy);
+    this.zoom = 3.2;
+    this.offsetX = cx - world.x * this.zoom;
+    this.offsetY = cy - world.y * this.zoom;
+    this.cb.onViewChanged?.();
+    this.render();
+  }
+
   zoomBy(factor: number, anchorScreen?: Point2D): void {
     const rect = this.canvas.getBoundingClientRect();
     const sx = anchorScreen ? anchorScreen.x : rect.width / 2;
@@ -183,20 +235,68 @@ export class SchematicCanvasController {
     this.zoom = Math.max(0.6, Math.min(20, this.zoom * factor));
     this.offsetX = sx - worldBefore.x * this.zoom;
     this.offsetY = sy - worldBefore.y * this.zoom;
+    this.cb.onViewChanged?.();
     this.render();
   }
 
   zoomFit(): void {
     const rect = this.canvas.getBoundingClientRect();
-    const w = Math.max(300, rect.width);
-    const h = Math.max(200, rect.height);
+    const w = Math.max(300, rect.width || 900);
+    const h = Math.max(200, rect.height || 600);
     const page = this.cb.getActivePage();
     const pageW = Math.max(100, page.drawingFrame.widthMm);
     const pageH = Math.max(80, page.drawingFrame.heightMm);
-    const pad = 24;
-    this.zoom = Math.max(0.6, Math.min((w - pad * 2) / pageW, (h - pad * 2) / pageH));
+    const pad = 20;
+    this.zoom = Math.max(0.7, Math.min(8, Math.min((w - pad * 2) / pageW, (h - pad * 2) / pageH)));
     this.offsetX = (w - pageW * this.zoom) / 2;
     this.offsetY = (h - pageH * this.zoom) / 2;
+    this.cb.onViewChanged?.();
+    this.render();
+  }
+
+  /** Fits the active circuit's components/annotations comfortably into the viewport for maximum readability. */
+  zoomContent(): void {
+    const page = this.cb.getActivePage();
+    const rect = this.canvas.getBoundingClientRect();
+    const w = Math.max(320, rect.width || 900);
+    const h = Math.max(220, rect.height || 600);
+    if (page.components.length === 0 && page.annotations.length === 0) {
+      this.zoomFit();
+      return;
+    }
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const c of page.components) {
+      minX = Math.min(minX, c.x);
+      minY = Math.min(minY, c.y);
+      maxX = Math.max(maxX, c.x + c.width);
+      maxY = Math.max(maxY, c.y + c.height);
+    }
+    for (const a of page.annotations) {
+      minX = Math.min(minX, a.x);
+      minY = Math.min(minY, a.y);
+      maxX = Math.max(maxX, a.x + (a.width ?? 20));
+      maxY = Math.max(maxY, a.y + (a.height ?? 12));
+    }
+    const padMm = 18;
+    const contentW = Math.max(80, maxX - minX + padMm * 2);
+    const contentH = Math.max(60, maxY - minY + padMm * 2);
+    this.zoom = Math.max(1.5, Math.min(7.5, Math.min(w / contentW, h / contentH)));
+    const pageW = page.drawingFrame.widthMm;
+    const pageH = page.drawingFrame.heightMm;
+    // Keep page centered if it fits; otherwise center on content bbox
+    if (pageW * this.zoom <= w && pageH * this.zoom <= h) {
+      this.offsetX = (w - pageW * this.zoom) / 2;
+      this.offsetY = (h - pageH * this.zoom) / 2;
+    } else {
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      this.offsetX = w / 2 - cx * this.zoom;
+      this.offsetY = h / 2 - cy * this.zoom;
+    }
+    this.cb.onViewChanged?.();
     this.render();
   }
 
@@ -217,11 +317,13 @@ export class SchematicCanvasController {
     return g > 0 ? Math.round(v / g) * g : v;
   }
 
-  private hitTestPort(world: Point2D, maxDistMm = 4.0): { componentId: string; port: PortSpec; world: Point2D } | null {
+  private hitTestPort(world: Point2D): { componentId: string; port: PortSpec; world: Point2D } | null {
     const page = this.cb.getActivePage();
+    const maxDistMm = Math.max(2.4, 13 / this.zoom);
     let best: { componentId: string; port: PortSpec; world: Point2D } | null = null;
     let bestDist = maxDistMm;
     for (const comp of page.components) {
+      if (!this.isLayerVisible(page, comp.layerId)) continue;
       for (const pt of getComponentPorts(comp)) {
         const pw = getPortWorldPosition(comp, pt.id);
         if (!pw) continue;
@@ -252,8 +354,15 @@ export class SchematicCanvasController {
     if (!cFrom || !cTo) return [];
     const pFrom = getPortWorldPosition(cFrom, wire.from.portId) ?? { x: cFrom.x + cFrom.width / 2, y: cFrom.y + cFrom.height / 2 };
     const pTo = getPortWorldPosition(cTo, wire.to.portId) ?? { x: cTo.x + cTo.width / 2, y: cTo.y + cTo.height / 2 };
-    if (wire.waypoints && wire.waypoints.length >= 2) return wire.waypoints;
-    return [pFrom, { x: pTo.x, y: pFrom.y }, pTo];
+    const pts: Point2D[] = [pFrom];
+    if (wire.waypoints && wire.waypoints.length > 0) {
+      pts.push(...wire.waypoints);
+    } else if (Math.abs(pFrom.x - pTo.x) > 0.5 && Math.abs(pFrom.y - pTo.y) > 0.5) {
+      const midX = Math.round(((pFrom.x + pTo.x) / 2) * 2) / 2;
+      pts.push({ x: midX, y: pFrom.y }, { x: midX, y: pTo.y });
+    }
+    pts.push(pTo);
+    return pts;
   }
 
   private distPointToSegment(pt: Point2D, a: Point2D, b: Point2D): number {
@@ -265,10 +374,11 @@ export class SchematicCanvasController {
     return Math.hypot(pt.x - (a.x + t * dx), pt.y - (a.y + t * dy));
   }
 
-  private hitTestWire(world: Point2D, maxDistMm = 2.8): WireConnection | null {
+  private hitTestWire(world: Point2D, maxDistMm?: number): WireConnection | null {
     const page = this.cb.getActivePage();
+    const limit = maxDistMm ?? Math.max(1.8, 10 / this.zoom);
     let best: WireConnection | null = null;
-    let bestD = maxDistMm;
+    let bestD = limit;
     for (const w of page.wires) {
       if (!this.isLayerVisible(page, w.layerId)) continue;
       const pts = this.getWirePolyline(page, w);
@@ -286,10 +396,10 @@ export class SchematicCanvasController {
   private hitTestComponent(world: Point2D): ComponentInstance | null {
     const page = this.cb.getActivePage();
     // Reverse order so topmost visible component wins
+    const margin = Math.max(1.5, 4 / this.zoom);
     for (let i = page.components.length - 1; i >= 0; i--) {
       const c = page.components[i]!;
       if (!this.isLayerVisible(page, c.layerId)) continue;
-      const margin = 2;
       if (
         world.x >= c.x - margin &&
         world.x <= c.x + c.width + margin &&
@@ -303,6 +413,23 @@ export class SchematicCanvasController {
   }
 
   private bindEvents(): void {
+    this.canvas.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      const rect = this.canvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const world = this.screenToWorld(sx, sy);
+      const hit = !this.cb.isSimulating() ? this.hitTestComponent(world) : null;
+      if (hit && !this.selectedComponentIds.has(hit.id)) {
+        this.selectedComponentIds.clear();
+        this.selectedComponentIds.add(hit.id);
+        this.selectedComponentId = hit.id;
+        this.cb.onSelectComponent(hit.id);
+        this.render();
+      }
+      this.cb.onContextMenu?.({ x: e.clientX, y: e.clientY }, world, hit);
+    });
+
     this.canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       const rect = this.canvas.getBoundingClientRect();
@@ -529,7 +656,8 @@ export class SchematicCanvasController {
       }
 
       const portHit = this.hitTestPort(world);
-      this.hoveredPort = portHit ? { componentId: portHit.componentId, portId: portHit.port.id, world: portHit.world } : null;
+      const hoveredComp = !this.cb.isSimulating() && !this.pendingWire ? this.hitTestComponent(world) : null;
+      this.hoveredPort = portHit && !hoveredComp ? { componentId: portHit.componentId, portId: portHit.port.id, world: portHit.world } : null;
       if (this.pendingWire || this.tool === 'wire' || this.tool === 'place' || this.cb.isSimulating()) {
         this.render();
       }
@@ -679,9 +807,10 @@ export class SchematicCanvasController {
       showPorts: !this.cb.isSimulating(),
       showValues: this.cb.getShowValues() && Boolean(snapshot),
       selectedIds: this.selectedComponentIds.size > 0 ? Array.from(this.selectedComponentIds) : undefined,
+      totalPages: this.cb.getProject().pages.length,
     });
 
-    // Highlight selected wire
+    // Highlight selected wire and show its label cleanly
     if (this.selectedWireId && !this.cb.isSimulating()) {
       const sw = page.wires.find((x) => x.id === this.selectedWireId);
       if (sw) {
@@ -689,12 +818,27 @@ export class SchematicCanvasController {
         if (pts.length >= 2) {
           ctx.save();
           ctx.strokeStyle = '#2563eb';
-          ctx.lineWidth = 1.4;
+          ctx.lineWidth = Math.max(0.5, 3.2 / this.zoom);
+          ctx.globalAlpha = 0.35;
           ctx.beginPath();
           ctx.moveTo(pts[0]!.x, pts[0]!.y);
           for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i]!.x, pts[i]!.y);
           ctx.stroke();
           ctx.restore();
+          if (sw.label) {
+            const mx = (pts[0]!.x + pts[pts.length - 1]!.x) / 2;
+            const my = (pts[0]!.y + pts[pts.length - 1]!.y) / 2;
+            ctx.save();
+            ctx.font = `600 ${Math.max(3.8, 4.4)}px "Inter", "Liberation Sans", sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = theme.paperBackground;
+            ctx.strokeText(sw.label, mx, my - 2.2);
+            ctx.fillStyle = '#2563eb';
+            ctx.fillText(sw.label, mx, my - 2.2);
+            ctx.restore();
+          }
         }
       }
     }
@@ -719,9 +863,9 @@ export class SchematicCanvasController {
     if (this.hoveredPort && !this.cb.isSimulating()) {
       ctx.save();
       ctx.strokeStyle = '#2563eb';
-      ctx.lineWidth = 0.6;
+      ctx.lineWidth = Math.max(0.4, 1.5 / this.zoom);
       ctx.beginPath();
-      ctx.arc(this.hoveredPort.world.x, this.hoveredPort.world.y, 1.8, 0, Math.PI * 2);
+      ctx.arc(this.hoveredPort.world.x, this.hoveredPort.world.y, Math.max(1.8, 6 / this.zoom), 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -729,8 +873,8 @@ export class SchematicCanvasController {
     if (this.pendingWire) {
       ctx.save();
       ctx.strokeStyle = '#2563eb';
-      ctx.lineWidth = 0.5;
-      ctx.setLineDash([1.5, 1.5]);
+      ctx.lineWidth = Math.max(0.4, 1.5 / this.zoom);
+      ctx.setLineDash([2, 1.5]);
       ctx.beginPath();
       ctx.moveTo(this.pendingWire.startWorld.x, this.pendingWire.startWorld.y);
       ctx.lineTo(this.cursorWorld.x, this.pendingWire.startWorld.y);
@@ -741,10 +885,48 @@ export class SchematicCanvasController {
 
     ctx.restore();
 
-    // Screen-space Virtual Measuring Probe HUD during live simulation
-    if (this.cb.isSimulating() && snapshot && this.cursorScreen) {
-      this.renderVirtualProbeHud(ctx, w, h, dpr, page, snapshot);
+    // Screen-space Floating Port Hint or Virtual Measuring Probe HUD
+    if (this.cursorScreen) {
+      if (this.cb.isSimulating() && snapshot) {
+        this.renderVirtualProbeHud(ctx, w, h, dpr, page, snapshot);
+      } else if (this.hoveredPort) {
+        const comp = page.components.find((c) => c.id === this.hoveredPort!.componentId);
+        const port = comp ? getComponentPorts(comp).find((p) => p.id === this.hoveredPort!.portId) : undefined;
+        if (comp && port) {
+          this.renderMiniTooltip(ctx, w, h, dpr, `${comp.designation} · ${port.designation} (${port.type})`);
+        }
+      }
     }
+  }
+
+  private renderMiniTooltip(
+    ctx: CanvasRenderingContext2D,
+    viewW: number,
+    viewH: number,
+    dpr: number,
+    text: string
+  ): void {
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.font = '600 11px "Inter", "Liberation Sans", system-ui, sans-serif';
+    const padX = 7;
+    const padY = 4;
+    const tw = ctx.measureText(text).width + padX * 2;
+    const th = 21;
+    let bx = this.cursorScreen!.x + 12;
+    let by = this.cursorScreen!.y - th - 8;
+    if (bx + tw > viewW - 6) bx = Math.max(6, this.cursorScreen!.x - tw - 10);
+    if (by < 6) by = this.cursorScreen!.y + 14;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+    ctx.strokeStyle = '#60a5fa';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect?.(bx, by, tw, th, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(text, bx + padX, by + 14);
+    ctx.restore();
   }
 
   private renderVirtualProbeHud(
@@ -809,5 +991,9 @@ export class SchematicCanvasController {
       ctx.fillText(lines[i]!, bx + padX, by + padY + (i + 1) * lineH - 3);
     }
     ctx.restore();
+  }
+
+  getCursorWorld(): Point2D {
+    return this.cursorWorld;
   }
 }

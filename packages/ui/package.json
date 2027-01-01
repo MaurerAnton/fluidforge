@@ -11,10 +11,12 @@
   },
   "dependencies": {
     "@fluidforge/core": "*",
-    "@fluidforge/symbols": "*",
-    "@fluidforge/physics": "*",
+    "@fluidforge/examples": "*",
     "@fluidforge/formats": "*",
-    "@fluidforge/examples": "*"
+    "@fluidforge/physics": "*",
+    "@fluidforge/symbols": "*",
+    "@fontsource/inter": "^6.0.3",
+    "@fontsource/jetbrains-mono": "^6.0.3"
   },
   "devDependencies": {
     "vite": "^6.2.0"

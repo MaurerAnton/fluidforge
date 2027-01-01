@@ -16,6 +16,8 @@ export interface TextStyle {
   baseline?: 'top' | 'middle' | 'bottom';
   color?: string;
   bold?: boolean;
+  maxWidth?: number;
+  halo?: boolean;
 }
 
 export function clamp(value: number, min: number, max: number): number {
@@ -142,6 +144,8 @@ export function vText(
   if (style.baseline !== undefined) prim.baseline = style.baseline;
   if (style.color !== undefined) prim.color = style.color;
   if (style.bold !== undefined) prim.bold = style.bold;
+  if (style.maxWidth !== undefined) prim.maxWidth = style.maxWidth;
+  if (style.halo !== undefined) prim.halo = style.halo;
   return prim;
 }
 

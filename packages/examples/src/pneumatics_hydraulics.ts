@@ -15,6 +15,7 @@ import {
   createEmptyProject,
   defaultCylinder,
   defaultValve,
+  fitDrawingFrameToContent,
   getComponentSpec,
 } from '../../core/src/index.ts';
 
@@ -274,6 +275,7 @@ function buildPneuDirectSingle(): FluidForgeProject {
   addWire(ctx, 'pneumatic', ['cmp-v1', '2'], ['cmp-cyl', '2'], { label: 'CylinderLine', lengthM: 0.5, innerDiameterMm: 4 });
   addWire(ctx, 'pneumatic', ['cmp-v1', '2'], ['cmp-pg-cyl', '1'], { label: 'CylinderGauge', lengthM: 0.3, innerDiameterMm: 4 });
 
+  ctx.project.pages[0]!.drawingFrame = fitDrawingFrameToContent(ctx.project.pages[0]!);
   return ctx.project;
 }
 
@@ -356,6 +358,7 @@ function buildPneuIndirectDouble(): FluidForgeProject {
   addWire(ctx, 'electric', ['cmp-sb-start', '2'], ['cmp-hl', '1'], { label: 'IndDrive', wireColor: '#16a34a' });
   addWire(ctx, 'electric', ['cmp-hl', '2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
 
+  ctx.project.pages[0]!.drawingFrame = fitDrawingFrameToContent(ctx.project.pages[0]!);
   return ctx.project;
 }
 
@@ -461,6 +464,7 @@ function buildPneuLogicAndOr(): FluidForgeProject {
   addWire(ctx, 'electric', ['cmp-sb-start', '2'], ['cmp-y1', 'A1'], { label: 'SolY1', wireColor: '#111827' });
   addWire(ctx, 'electric', ['cmp-y1', 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
 
+  ctx.project.pages[0]!.drawingFrame = fitDrawingFrameToContent(ctx.project.pages[0]!);
   return ctx.project;
 }
 
@@ -527,6 +531,7 @@ function buildPneuVacuumPick(): FluidForgeProject {
   addWire(ctx, 'electric', ['cmp-vsw', 'NO'], ['cmp-hl', '1'], { label: 'VacSignal', wireColor: '#16a34a' });
   addWire(ctx, 'electric', ['cmp-hl', '2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
 
+  ctx.project.pages[0]!.drawingFrame = fitDrawingFrameToContent(ctx.project.pages[0]!);
   return ctx.project;
 }
 
@@ -626,6 +631,7 @@ function buildHydPressRelief(): FluidForgeProject {
   addWire(ctx, 'electric', ['cmp-sb-ret', '2'], ['cmp-y2', 'A1'], { label: 'SolRet', wireColor: '#111827' });
   addWire(ctx, 'electric', ['cmp-y2', 'A2'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
 
+  ctx.project.pages[0]!.drawingFrame = fitDrawingFrameToContent(ctx.project.pages[0]!);
   return ctx.project;
 }
 
@@ -716,6 +722,7 @@ function buildPropPidPosition(): FluidForgeProject {
   addWire(ctx, 'signal', ['cmp-pid', 'OUT'], ['cmp-vm', '+'], { label: 'VoltSense', lineStyle: 'signal' });
   addWire(ctx, 'electric', ['cmp-vm', '-'], ['cmp-0v', 'L-'], { label: '0V', wireColor: '#2563eb' });
 
+  ctx.project.pages[0]!.drawingFrame = fitDrawingFrameToContent(ctx.project.pages[0]!);
   return ctx.project;
 }
 

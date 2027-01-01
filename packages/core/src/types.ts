@@ -153,7 +153,7 @@ export type VectorPrimitive =
   | { kind: 'rect'; x: number; y: number; width: number; height: number; stroke?: string; fill?: string; strokeWidth?: number; dash?: number[]; rx?: number }
   | { kind: 'circle'; cx: number; cy: number; r: number; stroke?: string; fill?: string; strokeWidth?: number; dash?: number[] }
   | { kind: 'arc'; cx: number; cy: number; r: number; startAngle: number; endAngle: number; stroke?: string; fill?: string; strokeWidth?: number }
-  | { kind: 'text'; x: number; y: number; text: string; fontSize?: number; align?: 'left' | 'center' | 'right'; baseline?: 'top' | 'middle' | 'bottom'; color?: string; bold?: boolean };
+  | { kind: 'text'; x: number; y: number; text: string; fontSize?: number; align?: 'left' | 'center' | 'right'; baseline?: 'top' | 'middle' | 'bottom'; color?: string; bold?: boolean; maxWidth?: number; halo?: boolean };
 
 export interface EmbeddedSymbol {
   width: number;

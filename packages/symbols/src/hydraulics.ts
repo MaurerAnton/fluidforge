@@ -63,11 +63,15 @@ function buildPump(ctx: SymbolBuildContext, variable: boolean): VectorPrimitive[
   const pBar = state?.pressureBar ?? 0;
   const outColor = getPressureColor(pBar, 'hydraulic', theme);
 
-  // Delivery line up from top of circle
+  // Delivery line connecting right port (w, h*0.41) & suction port (0, h*0.67) cleanly to pump circle
+  const suctionY = h * 0.66;
   prims.push(
     vLine(cx, cy - r, cx, h * 0.06, { stroke: outColor, strokeWidth: sw * 1.35 }),
-    // Suction port bottom
-    vLine(cx, cy + r, cx, h * 0.94, { stroke: theme.hydDrain, strokeWidth: sw * 1.25 }),
+    vLine(cx, h * 0.06, w, h * 0.06, { stroke: outColor, strokeWidth: sw * 1.25 }),
+    vLine(cx, h * 0.06, w, h * 0.41, { stroke: outColor, strokeWidth: sw * 1.25 }),
+    // Suction port left edge (0, h*0.67) -> entry stub into circle
+    vLine(0, suctionY, cx - r * 0.72, suctionY, { stroke: theme.hydDrain, strokeWidth: sw * 1.25 }),
+    vLine(cx, cy + r, cx, suctionY, { stroke: theme.hydDrain, strokeWidth: sw * 1.2 }),
   );
 
   // Circle body
@@ -99,15 +103,19 @@ function buildPump(ctx: SymbolBuildContext, variable: boolean): VectorPrimitive[
   }
 
   if (state?.pressureBar !== undefined) {
-    prims.push(
-      vText(cx, h * 0.94, `${state.pressureBar.toFixed(1)} bar`, {
-        fontSize: 5.6,
-        align: 'center',
-        baseline: 'top',
-        color: outColor,
-        bold: true,
-      }),
-    );
+    prims.push({
+      kind: 'text',
+      x: cx,
+      y: h * 0.92,
+      text: `${state.pressureBar.toFixed(1)} bar`,
+      fontSize: 3.8,
+      align: 'center',
+      baseline: 'top',
+      color: outColor,
+      bold: true,
+      maxWidth: Math.max(28, w * 0.74),
+      halo: true,
+    });
   }
   return prims;
 }
@@ -176,10 +184,11 @@ function buildTank(ctx: SymbolBuildContext): VectorPrimitive[] {
     vLine(x0, yTop, x0, yBot, { stroke, strokeWidth: sw * 1.35 }),
     vLine(x0, yBot, x1, yBot, { stroke, strokeWidth: sw * 1.35 }),
     vLine(x1, yBot, x1, yTop, { stroke, strokeWidth: sw * 1.35 }),
-    // Return pipe entering from top
-    vLine(w / 2, h * 0.06, w / 2, yBot - 6, { stroke: theme.hydDrain, strokeWidth: sw * 1.25 }),
+    // Return pipe entering from top + port 1 (w*0.35, 0) & suction port 2 (w*0.65, h)
+    vLine(w * 0.35, 0, w * 0.35, yTop, { stroke: theme.hydDrain, strokeWidth: sw * 1.25 }),
+    vLine(w * 0.65, yBot, w * 0.65, h, { stroke: theme.hydDrain, strokeWidth: sw * 1.25 }),
     // Drain filter strainer at pipe bottom
-    vCircle(w / 2, yBot - 5, 2.8, { stroke, fill: theme.symbolFill, strokeWidth: sw * 0.85 }),
+    vCircle(w * 0.35, yBot - 5, 2.8, { stroke, fill: theme.symbolFill, strokeWidth: sw * 0.85 }),
   );
   return prims;
 }
@@ -197,7 +206,8 @@ function buildHydAccumulator(ctx: SymbolBuildContext): VectorPrimitive[] {
 
   // Hydro-pneumatic bladder accumulator: capsule + gas N2 side + fluid side tint + bladder curve
   prims.push(
-    vLine(cx, h * 0.04, cx, cy - capH / 2, { stroke: getPressureColor(pBar, 'hydraulic', theme), strokeWidth: sw * 1.3 }),
+    vLine(cx, cy - capH / 2, cx, h * 0.04, { stroke: getPressureColor(pBar, 'hydraulic', theme), strokeWidth: sw * 1.3 }),
+    vLine(cx, cy + capH / 2, cx, h, { stroke: getPressureColor(pBar, 'hydraulic', theme), strokeWidth: sw * 1.3 }),
     vCircle(cx, cy - capH * 0.32, 1.8, { stroke, fill: theme.symbolFill, strokeWidth: sw }),
     // Hydraulic fluid bottom fill
     vRect(cx - capW / 2 + 2, dividerY, capW - 4, cy + capH / 2 - dividerY - 2, {
@@ -229,14 +239,18 @@ function buildHydAccumulator(ctx: SymbolBuildContext): VectorPrimitive[] {
     }),
   );
   if (state?.pressureBar !== undefined) {
-    prims.push(
-      vText(cx, cy + capH / 2 + 4, `${state.pressureBar.toFixed(1)} bar`, {
-        fontSize: 5.6,
-        align: 'center',
-        color: theme.hydHighPressure,
-        bold: true,
-      }),
-    );
+    prims.push({
+      kind: 'text',
+      x: cx,
+      y: cy + capH / 2 + 3.5,
+      text: `${state.pressureBar.toFixed(1)} bar`,
+      fontSize: 3.6,
+      align: 'center',
+      color: theme.hydHighPressure,
+      bold: true,
+      maxWidth: Math.max(24, w * 0.72),
+      halo: true,
+    });
   }
   return prims;
 }
@@ -244,13 +258,14 @@ function buildHydAccumulator(ctx: SymbolBuildContext): VectorPrimitive[] {
 function buildHydFilter(ctx: SymbolBuildContext): VectorPrimitive[] {
   const { w, h, stroke, sw, theme } = ctx;
   const prims: VectorPrimitive[] = [];
+  // Filter diamond centered on horizontal flow axis (0, h/2) <-> (w, h/2)
   const cx = w / 2;
-  const cy = h * 0.46;
-  const s = Math.min(w, h) * 0.28;
+  const cy = h * 0.5;
+  const s = Math.min(w * 0.24, h * 0.34);
 
   prims.push(
-    vLine(cx, 0, cx, cy - s, { stroke, strokeWidth: sw * 1.2 }),
-    vLine(cx, cy + s, cx, h, { stroke, strokeWidth: sw * 1.2 }),
+    vLine(0, cy, cx - s, cy, { stroke, strokeWidth: sw * 1.2 }),
+    vLine(cx + s, cy, w, cy, { stroke, strokeWidth: sw * 1.2 }),
     // Diamond with dashed diagonal filter element
     vPoly(
       [
@@ -267,11 +282,11 @@ function buildHydFilter(ctx: SymbolBuildContext): VectorPrimitive[] {
       strokeWidth: sw * 0.95,
       dash: [2.5, 1.8],
     }),
-    // Bypass check valve on right
-    vLine(cx, cy - s * 0.5, cx + s * 1.45, cy - s * 0.5, { stroke, strokeWidth: sw * 0.85 }),
-    vLine(cx + s * 1.45, cy - s * 0.5, cx + s * 1.45, cy + s * 0.5, { stroke, strokeWidth: sw * 0.85 }),
-    vLine(cx + s * 1.45, cy + s * 0.5, cx, cy + s * 0.5, { stroke, strokeWidth: sw * 0.85 }),
-    vCircle(cx + s * 1.45, cy, 2.4, { stroke, fill: theme.symbolFill, strokeWidth: 0.9 }),
+    // Bypass check valve arch on top
+    vLine(cx, cy - s * 0.5, cx, cy - s * 1.15, { stroke, strokeWidth: sw * 0.85 }),
+    vLine(cx, cy - s * 1.15, w * 0.85, cy - s * 1.15, { stroke, strokeWidth: sw * 0.85 }),
+    vLine(w * 0.85, cy - s * 1.15, w * 0.85, cy - s * 0.4, { stroke, strokeWidth: sw * 0.85 }),
+    vCircle(w * 0.85, cy - s * 0.55, 2.2, { stroke, fill: theme.symbolFill, strokeWidth: 0.9 }),
   );
   return prims;
 }
@@ -365,33 +380,28 @@ function buildHydCylinder(ctx: SymbolBuildContext, single: boolean): VectorPrimi
       prims.push(...drawSpring(sx1, cy, sx2, cy, 4, barrelH * 0.22, stroke, sw * 0.95));
     }
     prims.push(
-      vLine(barrelX + 6, barrelY, barrelX + 6, h * 0.06, { stroke: theme.hydHighPressure, strokeWidth: sw * 1.15 }),
+      vLine(0, cy, barrelX, cy, { stroke: theme.hydHighPressure, strokeWidth: sw * 1.15 }),
     );
   } else {
     prims.push(
-      vLine(barrelX + 6, barrelY, barrelX + 6, h * 0.06, { stroke: theme.hydHighPressure, strokeWidth: sw * 1.15 }),
-      vLine(barrelX + barrelW - 6, barrelY, barrelX + barrelW - 6, h * 0.06, {
-        stroke: theme.hydHighPressure,
-        strokeWidth: sw * 1.15,
-      }),
-      vText(barrelX + 6, h * 0.05, 'A', { fontSize: 5.5, align: 'center', baseline: 'bottom', color: theme.textMuted }),
-      vText(barrelX + barrelW - 6, h * 0.05, 'B', {
-        fontSize: 5.5,
-        align: 'center',
-        baseline: 'bottom',
-        color: theme.textMuted,
-      }),
+      vLine(0, h * 0.25, barrelX + 4, barrelY, { stroke: theme.hydHighPressure, strokeWidth: sw * 1.15 }),
+      vLine(0, h * 0.75, barrelX + 4, barrelY + barrelH, { stroke: theme.hydHighPressure, strokeWidth: sw * 1.15 }),
     );
   }
 
   if (state?.positionMm !== undefined) {
-    prims.push(
-      vText(w / 2, h * 0.9, `${state.positionMm.toFixed(1)} / ${maxStroke} mm`, {
-        fontSize: 5.8,
-        align: 'center',
-        color: theme.textPrimary,
-      }),
-    );
+    prims.push({
+      kind: 'text',
+      x: w / 2,
+      y: h * 0.92,
+      text: `${state.positionMm.toFixed(1)} / ${maxStroke} mm`,
+      fontSize: 4.0,
+      align: 'center',
+      color: theme.textPrimary,
+      bold: true,
+      maxWidth: Math.max(32, w * 0.78),
+      halo: true,
+    });
   }
   return prims;
 }
